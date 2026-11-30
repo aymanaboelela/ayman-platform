@@ -1,12 +1,10 @@
 import type { Metadata } from 'next';
 import { connection } from 'next/server';
-import { notFound } from 'next/navigation';
 import { CalendarClock, CheckCircle2, NotebookPen, Percent } from 'lucide-react';
 import { dailyEssayCopy } from '@ayman/contracts/copy/daily-essay';
 import { EssayPayloadSchema } from '@ayman/contracts/daily-essay';
 import { EssayHistoryItem, EssayTodayCard } from '@/components/essay/essay-card';
 import { EngagementHead, readOr404 } from '@/components/engagement/page-shell';
-import { featureEnabled } from '@/lib/entitlements';
 import '@/components/engagement/engagement.css';
 import '@/components/essay/essay.css';
 
@@ -24,10 +22,14 @@ export const metadata: Metadata = { title: c.meta.title };
  *
  * Per request: what is on the page depends on the Cairo day and on what was
  * marked a minute ago, so nothing here can be filled at build time.
+ *
+ * Gated by the API alone: `@RequireFeature('dailyEssay')` answers 404 and
+ * `readOr404` turns it into this page's 404. A cached `featureEnabled()` gate
+ * here 404'd the section for a teacher who had it opened while the API was
+ * still booting after a deploy — see `admin/essays/[id]/page.tsx`.
  */
 export default async function EssayPage() {
   await connection();
-  if (!(await featureEnabled('dailyEssay'))) notFound();
   const payload = await readOr404('/api/me/essay', EssayPayloadSchema);
   const { stats } = payload;
 

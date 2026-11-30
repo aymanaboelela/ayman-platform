@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import {
   CalendarDays,
   CheckCircle2,
@@ -28,8 +27,7 @@ import { listResponse } from '@ayman/contracts/admin/list';
 import { formatCopy } from '@ayman/contracts/format';
 import { z } from '@ayman/contracts/zod';
 import { cn } from '@ayman/ui';
-import { adminGet } from '@/lib/admin-api';
-import { getEntitlements } from '@/lib/entitlements';
+import { adminGet, adminGetOrNotFound } from '@/lib/admin-api';
 import { EssayBatchDialog } from './essay-batch-dialog';
 import { essayDayLabel } from './essay-day';
 import { EssayRowActions } from './essay-row-actions';
@@ -75,21 +73,26 @@ function href(tab: Tab, params: Record<string, string | number | undefined> = {}
  * Marking is the default tab because it is the daily one: the schedule is
  * written once a week or once a month, the queue is opened every evening.
  *
- * Gated like `/admin/homework`: a section that is switched off on this stack
- * answers as a page that does not exist, here as well as in the sidebar.
+ * A section that is switched off on this stack answers as a page that does
+ * not exist, here as well as in the sidebar. The page's half of that is the
+ * API's own 404 (`@RequireFeature('dailyEssay')`) on the first read, through
+ * `adminGetOrNotFound` — NOT the cached `getEntitlements()`, whose fallback
+ * while the API boots after a deploy is the teacher defaults with this
+ * section off. See the note on `[id]/page.tsx`.
  */
 export default async function AdminEssaysPage({
   searchParams,
 }: {
   searchParams: Promise<{ tab?: string; filter?: string; essayId?: string; page?: string }>;
 }) {
-  if (!(await getEntitlements()).dailyEssay) notFound();
-
   const params = await searchParams;
   const tab = pick<Tab>(['marking', 'schedule'], params.tab, 'marking');
   const page = Math.max(1, Number.parseInt(params.page ?? '1', 10) || 1);
 
-  const { pending } = await adminGet('/api/admin/daily-essays/submissions/pending-count', EssayPendingCountSchema);
+  const { pending } = await adminGetOrNotFound(
+    '/api/admin/daily-essays/submissions/pending-count',
+    EssayPendingCountSchema,
+  );
 
   return (
     <>

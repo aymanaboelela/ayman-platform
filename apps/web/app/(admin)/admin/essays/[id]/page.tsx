@@ -1,12 +1,10 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { ArrowRight, ChevronLeft, Lightbulb, MessageSquareText, NotebookPen, Phone, UserRound } from 'lucide-react';
 import { dailyEssayCopy } from '@ayman/contracts/copy/daily-essay';
 import { AdminEssaySubmissionDetailSchema } from '@ayman/contracts/daily-essay';
 import { formatCopy } from '@ayman/contracts/format';
 import { waMeHref } from '@ayman/contracts/whatsapp';
 import { adminGetOrNotFound } from '@/lib/admin-api';
-import { getEntitlements } from '@/lib/entitlements';
 import { HomeworkImage } from '../../homework/[id]/homework-image';
 import { essayDayLabel } from '../essay-day';
 import { EssayMarkForm } from './mark-form';
@@ -36,10 +34,18 @@ const submittedAtFormatter = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
  *
  * `adminGetOrNotFound`: an id from a stale tab, or an answer whose student
  * deleted their account, is an ordinary missing row and reads as «مش موجود».
+ *
+ * ## No `getEntitlements()` gate here — the API's 404 is the gate
+ *
+ * `@RequireFeature('dailyEssay')` on the controller answers 404 when the
+ * section is off, and `adminGetOrNotFound` turns that into this page's 404.
+ * The web-side gate this replaced read a CACHED answer whose fallback, while
+ * the API is still booting after a deploy, is the teacher defaults — where
+ * `dailyEssay` is off. A teacher who had it opened (Adel, 2026-11-30, right
+ * after the nightly deploy) got «الصفحة دي مش موجودة» on both essay screens
+ * while the sidebar, rendered a minute earlier, still listed them.
  */
 export default async function AdminEssayMarkPage({ params }: { params: Promise<{ id: string }> }) {
-  if (!(await getEntitlements()).dailyEssay) notFound();
-
   const { id } = await params;
   const submission = await adminGetOrNotFound(
     `/api/admin/daily-essays/submissions/${id}`,
