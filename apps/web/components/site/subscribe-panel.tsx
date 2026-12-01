@@ -477,7 +477,7 @@ function MonthCard({
           <Lock className="size-4" />
         </span>
       ) : null}
-      <span className="pay-choice__label">{month.title}</span>
+      <MonthTitle title={month.title} />
       <span className={owned ? 'pay-choice__owned' : 'pay-choice__off'}>
         {owned
           ? copy.subscribe.monthCardOwned
@@ -489,6 +489,22 @@ function MonthCard({
               copy.subscribe.monthCardEmpty}
       </span>
     </button>
+  );
+}
+
+/** «الشهر الأول — الوحدة الأولى» → the month on top and the unit on its own
+ *  line under it. The unit lives in the month's title (there is no column for
+ *  it) so every other screen that prints the title keeps the whole phrase;
+ *  only this narrow card needs the two halves stacked, or the phrase wraps
+ *  mid-word. A title with no « — » renders exactly as before. */
+function MonthTitle({ title }: { title: string }) {
+  const at = title.indexOf(' — ');
+  if (at === -1) return <span className="pay-choice__label">{title}</span>;
+  return (
+    <>
+      <span className="pay-choice__label">{title.slice(0, at)}</span>
+      <span className="pay-choice__unit">{title.slice(at + 3)}</span>
+    </>
   );
 }
 

@@ -3294,6 +3294,13 @@ html[data-player-fullscreen] .route-fade {
   color: var(--n-10);
 }
 
+/* The unit under a month's name — see `MonthTitle` in subscribe-panel.tsx. */
+.pay-choice__unit {
+  font-size: var(--fs-text-xs);
+  font-weight: var(--fw-medium);
+  color: var(--n-11);
+}
+
 
 
 /* A brand picture with a separate dark-mode file — `<ThemedImage>`. Both are
