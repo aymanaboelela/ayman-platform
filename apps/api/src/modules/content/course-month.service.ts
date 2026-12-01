@@ -68,13 +68,13 @@ function toAdminMonth(
     lessonCount: counts.lessonCountByMonth.get(month.id) ?? 0,
     subscriberCount: counts.subscriberCountByMonth.get(month.id) ?? 0,
     untaggedLessonCount: counts.untaggedLessonCount,
-    // One price for any month — the instructor's own decision — and
-    // `CourseMonth.priceCents` is the reserved per-month override nothing
-    // writes yet. `0` on a course with no monthly price at all is not «مجاني»:
+    // The month's own price when set, else the course's monthly one. `0` on a course with no monthly price at all is not «مجاني»:
     // that course sells no monthly plan, the student never sees these cards
     // (`CatalogService` collapses the list to empty), and the field that fixes
     // it is `copy.admin.course.priceMonthly` on the same screen.
     priceCents: month.priceCents ?? course.monthlyPriceCents ?? 0,
+    customPriceCents: month.priceCents,
+    termId: month.termId,
   };
 }
 
@@ -116,6 +116,7 @@ export class CourseMonthService {
   async create(courseId: string, input: CourseMonthWriteInput): Promise<AdminCourseMonth> {
     const course = await this.requireCourse(courseId);
     if (input.isOpen) await this.assertNothingUntagged(courseId);
+    if (input.termId) await this.assertTermOfCourse(courseId, input.termId);
 
     let month: CourseMonth;
     try {
@@ -128,6 +129,8 @@ export class CourseMonthService {
           // `startsOn` is `@db.Date`; Postgres keeps the date part and drops
           // the rest, so parsing the `YYYY-MM-DD` as UTC midnight round-trips.
           startsOn: input.startsOn === null ? null : new Date(`${input.startsOn}T00:00:00.000Z`),
+          termId: input.termId ?? null,
+          priceCents: input.priceCents ?? null,
         },
       });
     } catch (error) {
@@ -227,6 +230,7 @@ export class CourseMonthService {
     // off the shelf that is not already on it — refusing either would only
     // make an already-leaking course impossible to edit out of the state.
     if (input.isOpen === true && !current.isOpen) await this.assertNothingUntagged(courseId);
+    if (input.termId) await this.assertTermOfCourse(courseId, input.termId);
 
     let month: CourseMonth;
     try {
@@ -239,6 +243,8 @@ export class CourseMonthService {
           ...(input.startsOn !== undefined && {
             startsOn: input.startsOn === null ? null : new Date(`${input.startsOn}T00:00:00.000Z`),
           }),
+          ...(input.termId !== undefined && { termId: input.termId }),
+          ...(input.priceCents !== undefined && { priceCents: input.priceCents }),
         },
       });
     } catch (error) {
@@ -384,6 +390,16 @@ export class CourseMonthService {
   /** The course the route names, and the monthly price every month is sold
    *  at — one lookup, because `serialize` needs the price and every method
    *  needs the 404. */
+  /**
+   * The term must be one of THIS course's. The FK alone would accept another
+   * course's term, and the checkout would then group the month under a tab
+   * this course never shows — the month silently unsellable.
+   */
+  private async assertTermOfCourse(courseId: string, termId: string): Promise<void> {
+    const term = await this.prisma.courseTerm.findFirst({ where: { id: termId, courseId }, select: { id: true } });
+    if (!term) throw new BadRequestException('الترم ده مش تبع الكورس');
+  }
+
   private async requireCourse(courseId: string): Promise<{ id: string; monthlyPriceCents: number | null }> {
     const course = await this.prisma.course.findUnique({
       where: { id: courseId },

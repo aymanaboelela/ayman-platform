@@ -223,7 +223,17 @@ export class LessonAccessService {
         context.termId,
         access,
       );
-      if (!termAccess.allowed) {
+      // On a course sold by month, «no grant for THIS term» is not the last
+      // word: a «الترم الأول» student who bought a «الترم التاني» month holds
+      // exactly that, and whenever the term grant is the newest one it is the
+      // one `resolveCourseAccess` picked. The month check below re-queries
+      // and unions, and already counts a term grant only for its own term
+      // (`lessonTermId`), so deferring to it allows nothing a term grant
+      // alone would not — it only stops the month grant being shadowed.
+      if (
+        !termAccess.allowed &&
+        !(context.courseSellsByMonth && termAccess.reason === 'needs_term_grant')
+      ) {
         throw new ForbiddenException(termAccess.reason);
       }
     }

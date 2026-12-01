@@ -3003,6 +3003,7 @@ export const copy = {
      * Masdar, no imperative — see `lockedMonthTitle`'s note.
      */
     chooseMonthsHint: 'كل شهر بيفتح محاضراته هو، ومابيخلصش بعد مدة. ينفع اختيار أكتر من شهر في تحويل واحد.',
+    chooseMonthTerm: 'الشهور دي من أنهي ترم؟',
     /** `{count}` — published lectures in this month, 0 and 11 upward. The
      *  other counts use the three forms below, through `arabicCount`
      *  (`@ayman/contracts/arabic-count`) — «3 محاضرة» is not how it is said. */

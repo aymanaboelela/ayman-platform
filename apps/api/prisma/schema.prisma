@@ -1265,6 +1265,7 @@ model CourseTerm {
 
   course             Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
   sections           CourseSection[]
+  months             CourseMonth[]
   accessGrants       AccessGrant[]
   unlockCodeItems    UnlockCodeItem[]
   paymentSubmissions PaymentSubmission[]
@@ -1322,13 +1323,12 @@ model CourseMonth {
   /// holds it. There is no bulk revoke behind this switch, deliberately.
   isOpen Boolean @default(true) @map("is_open")
 
-  /// RESERVED. Always `null` today and nothing reads it: the instructor's
-  /// decision was one price per course for any month, so checkout prices a
-  /// month from `Course.monthlyPriceCents`. The column exists so that per-month
-  /// pricing («شهر المراجعة بـ٢٠٠») is a data change later instead of a
-  /// migration across a table with live money pointing at it. Do NOT add a
-  /// read for it without adding the admin field that sets it — a price only
-  /// half the screens know about is worse than no price.
+  /// The month's OWN price, or `null` to follow `Course.monthlyPriceCents`.
+  /// Was reserved until 2026-12: «شهور الترم التاني بـ١٨٠» while the first
+  /// term's months stay at the course's 150. Set from the month tile in the
+  /// admin («تعديل»), charged by `monthPurchaseAmountCents`, and published by
+  /// the catalog as `month.priceCents ?? course.monthlyPriceCents`. A course
+  /// «عرض» on the monthly price does not discount a month with its own price.
   priceCents Int? @map("price_cents")
 
   /// The calendar date this curriculum month opened, when the instructor
@@ -1338,10 +1338,22 @@ model CourseMonth {
   /// month the student paid for does not close because its date passed.
   startsOn DateTime? @map("starts_on") @db.Date
 
+  /// Which term's checkout this month is sold under — «الشهر الأول» of «الترم
+  /// التاني» is a different month from «الشهر الأول» of «الترم الأول», and the
+  /// student picks the term before the months. A DISPLAY and ownership
+  /// grouping only: it is never an access decision on its own (a month grant
+  /// opens the lessons tagged with that month, whatever their section's term).
+  /// `null` = not grouped, which is every month made before this column and
+  /// keeps the checkout exactly as it was. Same course enforced by
+  /// `CourseMonthService`; `SET NULL` so deleting a term never deletes months
+  /// that money points at.
+  termId String? @map("term_id") @db.Uuid
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   course             Course                   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  term               CourseTerm?              @relation(fields: [termId], references: [id], onDelete: SetNull)
   lessons            LessonMonth[]
   accessGrants       AccessGrant[]
   unlockCodeItems    UnlockCodeItem[]
@@ -1353,6 +1365,7 @@ model CourseMonth {
   /// Prisma cannot see those FKs and `migrate dev` will offer to drop this
   /// unique along with them. Never accept.
   @@unique([id, courseId], map: "course_months_id_course_key")
+  @@index([termId])
   @@map("course_months")
   @@schema("app")
 }

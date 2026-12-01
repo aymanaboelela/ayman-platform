@@ -67,10 +67,19 @@ describe('checkMonthSelection', () => {
 });
 
 describe('monthPurchaseAmountCents', () => {
-  it('is the course price once per month bought', () => {
-    // One price for any month — the instructor's own decision, and the reason
-    // `CourseMonth.priceCents` is read by nothing.
-    expect(monthPurchaseAmountCents(15000, 3)).toBe(45000);
+  const months = [
+    { id: 'm1', priceCents: null },
+    { id: 'm2', priceCents: null },
+    { id: 't2m1', priceCents: 18000 },
+  ];
+
+  it('is the course price once per month bought when no month has its own', () => {
+    expect(monthPurchaseAmountCents(15000, months, ['m1', 'm2'])).toBe(30000);
+  });
+
+  it('charges a month its own price — «شهور الترم التاني بـ١٨٠»', () => {
+    expect(monthPurchaseAmountCents(15000, months, ['t2m1'])).toBe(18000);
+    expect(monthPurchaseAmountCents(15000, months, ['m1', 't2m1'])).toBe(33000);
   });
 });
 
