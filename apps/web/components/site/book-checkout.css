@@ -1468,6 +1468,48 @@
   min-block-size: 5.5rem;
 }
 
+/* «الشهور دي من أنهي ترم؟» — asked above the month grid when the months are
+   grouped under more than one term; the grid stays empty until it is answered. */
+.bco-month-terms {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-end: 0.875rem;
+}
+
+.bco-month-terms__q {
+  font-size: 0.9375rem;
+  font-weight: var(--fw-semibold);
+  color: var(--n-12);
+}
+
+.bco-month-terms__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+}
+
+.bco-month-term {
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.875rem;
+  border: 1.5px solid var(--n-6);
+  background: var(--n-1);
+  font-size: 0.9375rem;
+  font-weight: var(--fw-semibold);
+  color: var(--n-12);
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.bco-month-term:hover {
+  border-color: var(--a-9);
+}
+
+.bco-month-term--on {
+  border-color: var(--a-9);
+  background: color-mix(in oklch, var(--a-9), transparent 88%);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--a-9), transparent 78%);
+}
+
 /* A line above the plans: the last claim was turned down, the subscription
    ran out, or every month is already open. One shape, three tones. */
 .bco-note {

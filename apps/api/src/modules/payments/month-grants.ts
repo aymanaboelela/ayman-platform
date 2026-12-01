@@ -95,14 +95,19 @@ export function monthlyPlanOnSale(
 /**
  * What one transfer for these months costs.
  *
- * One price for any month (`Course.monthlyPriceCents`) is the instructor's own
- * decision — `CourseMonth.priceCents` exists and is deliberately not read, see
- * its model doc. Multiplication and not a sum over per-month prices so that
- * changing that decision later is a visible edit here rather than a silent
- * behaviour change.
+ * Each month at its OWN price when the instructor set one
+ * (`CourseMonth.priceCents` — «شهور الترم التاني بـ١٨٠»), otherwise at
+ * `perMonthCents`: the course's monthly price, already resolved through any
+ * live «عرض». A month with its own price is not discounted by the course's
+ * monthly offer — that offer was priced against the course's month.
  */
-export function monthPurchaseAmountCents(perMonthCents: number, monthCount: number): number {
-  return perMonthCents * monthCount;
+export function monthPurchaseAmountCents(
+  perMonthCents: number,
+  months: readonly { id: string; priceCents: number | null }[],
+  monthIds: readonly string[],
+): number {
+  const own = new Map(months.map((month) => [month.id, month.priceCents]));
+  return monthIds.reduce((sum, id) => sum + (own.get(id) ?? perMonthCents), 0);
 }
 
 /**

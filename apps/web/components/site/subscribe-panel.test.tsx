@@ -74,6 +74,7 @@ const MONTH_ONE: CourseMonth = {
   title: 'شهر أكتوبر',
   lessonCount: 4,
   priceCents: 20000,
+  termId: null,
 };
 const MONTH_TWO: CourseMonth = {
   id: '44444444-4444-4444-8444-444444444444',
@@ -81,6 +82,7 @@ const MONTH_TWO: CourseMonth = {
   title: 'شهر نوفمبر',
   lessonCount: 0,
   priceCents: 20000,
+  termId: null,
 };
 
 /** What `GET /api/catalog/courses/:slug` answers — only the fields the panel

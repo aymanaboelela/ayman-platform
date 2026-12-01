@@ -943,6 +943,13 @@ div.unit[data-open] > .unit__head:hover {
   color: var(--n-11);
 }
 
+/* Term + own price, behind «تعديل» — see `MonthTermAndPrice`. */
+.month-tile__fields {
+  display: grid;
+  gap: var(--s-8);
+  margin-block-start: var(--s-8);
+}
+
 .month-tile__delete {
   justify-self: start;
   margin-block-start: var(--s-4);

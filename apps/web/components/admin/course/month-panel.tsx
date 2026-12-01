@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { AdminCourseMonth } from '@ayman/contracts/months';
@@ -9,6 +9,7 @@ import { isMonthlyExamLesson } from '@ayman/contracts/quiz/monthly-exam';
 import { formatCopy } from '@ayman/contracts/format';
 import { defaultMonthTitle } from '@ayman/contracts/month-title';
 import { Button } from '@ayman/ui/components/button';
+import { Input } from '@ayman/ui/components/input';
 import { Label } from '@ayman/ui/components/label';
 import { Select } from '@ayman/ui/components/select';
 import { Switch } from '@ayman/ui/components/switch';
@@ -21,12 +22,14 @@ import {
   updateMonthAction,
 } from '@/app/(admin)/admin/courses/actions';
 import type { AdminCourseDetail } from '@/app/(admin)/admin/courses/[id]/page';
+import { parsePounds, poundsOf } from '@/lib/pounds';
 import { ConfirmButton } from './confirm-button';
 import { InlineTitle } from './inline-title';
 
 const c = copy.admin.month;
 
 type Section = AdminCourseDetail['sections'][number];
+type Term = Pick<AdminCourseDetail['terms'][number], 'id' | 'title'>;
 type Lesson = Section['lessons'][number];
 
 /**
@@ -285,15 +288,19 @@ function MonthTile({
   month,
   editing,
   draftCount,
+  terms,
 }: {
   courseId: string;
   month: AdminCourseMonth;
   editing: boolean;
   /** Lectures in this month still in draft — see `draftLecturesByMonth`. */
   draftCount: number;
+  /** The course's terms, for «الشهر ده تبع أنهي ترم». Empty = no picker. */
+  terms: readonly Term[];
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const termTitle = terms.find((term) => term.id === month.termId)?.title ?? null;
 
   async function toggle(nextOpen: boolean) {
     setPending(true);
@@ -345,7 +352,11 @@ function MonthTile({
         />
       </div>
 
-      <p className="month-tile__state">{month.isOpen ? c.open : c.closed}</p>
+      <p className="month-tile__state">
+        {month.isOpen ? c.open : c.closed}
+        {termTitle ? ` · ${termTitle}` : ''}
+        {month.customPriceCents != null ? ` · ${formatCopy(c.ownPriceBadge, { price: poundsOf(month.customPriceCents ?? null) })}` : ''}
+      </p>
       {/* «لسه من غير محاضرات» and «لسه محدش مشترك» are their own sentences
           rather than a «٠»: a zero reads as a measurement that failed, and
           both are ordinary states a month sits in for weeks. */}
@@ -360,6 +371,10 @@ function MonthTile({
           ? c.subscribersNone
           : formatCopy(c.subscribers, { n: month.subscriberCount })}
       </p>
+
+      {editing && terms.length > 0 ? (
+        <MonthTermAndPrice courseId={courseId} month={month} terms={terms} />
+      ) : null}
 
       {editing ? (
         /* The consequence line names the subscribers, because they are what
@@ -382,6 +397,96 @@ function MonthTile({
         />
       ) : null}
     </li>
+  );
+}
+
+/**
+ * «الترم التاني ليه شهوره» — which term's checkout this month is sold under,
+ * and its own price when it is not the course's monthly one («شهور الترم
+ * التاني بـ١٨٠» while the first term's stay at 150). Behind «تعديل», like
+ * rename: set once per month, not touched weekly.
+ */
+function MonthTermAndPrice({
+  courseId,
+  month,
+  terms,
+}: {
+  courseId: string;
+  month: AdminCourseMonth;
+  terms: readonly Term[];
+}) {
+  const router = useRouter();
+  const id = useId();
+  const [pending, setPending] = useState(false);
+  const [draft, setDraft] = useState(poundsOf(month.customPriceCents ?? null));
+  const [dirty, setDirty] = useState(false);
+
+  async function save(input: { termId?: string | null; priceCents?: number | null }) {
+    setPending(true);
+    const result = await updateMonthAction(courseId, month.id, input);
+    setPending(false);
+    if (!result.ok) {
+      toast.error(result.message);
+      setDraft(poundsOf(month.customPriceCents ?? null));
+      return;
+    }
+    toast.success(copy.admin.common.saved);
+    router.refresh();
+  }
+
+  function commitPrice() {
+    if (!dirty) return;
+    setDirty(false);
+    const parsed = parsePounds(draft);
+    if (parsed.kind === 'invalid') {
+      toast.error(copy.admin.course.priceInvalid);
+      setDraft(poundsOf(month.customPriceCents ?? null));
+      return;
+    }
+    const priceCents = parsed.kind === 'empty' ? null : parsed.cents;
+    if (priceCents === (month.customPriceCents ?? null)) return;
+    void save({ priceCents });
+  }
+
+  return (
+    <div className="month-tile__fields">
+      <div>
+        <Label htmlFor={`${id}-term`}>{c.termLabel}</Label>
+        <Select
+          id={`${id}-term`}
+          value={month.termId ?? ''}
+          disabled={pending}
+          onChange={(event) => void save({ termId: event.target.value === '' ? null : event.target.value })}
+        >
+          <option value="">{c.termNone}</option>
+          {terms.map((term) => (
+            <option key={term.id} value={term.id}>
+              {term.title}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div>
+        <Label htmlFor={`${id}-price`}>{c.ownPriceLabel}</Label>
+        {/* Text, not `type="number"` — see `TermPriceField`. */}
+        <Input
+          id={`${id}-price`}
+          dir="ltr"
+          inputMode="decimal"
+          placeholder={c.ownPriceNone}
+          value={draft}
+          disabled={pending}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setDirty(true);
+          }}
+          onBlur={commitPrice}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+          }}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -439,9 +544,12 @@ export function MonthPanel({
   months,
   sections,
   monthlyPriced,
+  terms = [],
 }: {
   courseId: string;
   months: AdminCourseMonth[];
+  /** The course's terms — a month can be grouped under one. */
+  terms?: readonly Term[];
   /** The outline, for the «ورّيني الدروس دي» list — the lectures are on this
    *  same page and this panel already has them. */
   sections: Section[];
@@ -484,6 +592,8 @@ export function MonthPanel({
       // where a month goes on sale, after its lectures are in it.
       isOpen: false,
       startsOn: null,
+      termId: null,
+      priceCents: null,
     }).then((result) => {
       setPending(false);
       if (!result.ok) {
@@ -526,6 +636,7 @@ export function MonthPanel({
             month={month}
             editing={editing}
             draftCount={drafts.get(month.id) ?? 0}
+            terms={terms}
           />
         ))}
       </ul>
@@ -593,6 +704,8 @@ export function StartByMonth({ courseId }: { courseId: string }) {
         // lecture, including the ones this very press is about to tag.
         isOpen: false,
         startsOn: null,
+        termId: null,
+        priceCents: null,
       });
       const monthId = created.ok ? (created.month?.id ?? null) : null;
       if (!created.ok || monthId === null) {

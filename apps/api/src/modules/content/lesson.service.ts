@@ -80,7 +80,7 @@ export class LessonService {
     // at the database level too.
     const section = await this.prisma.courseSection.findUnique({
       where: { id: sectionId },
-      select: { id: true, courseId: true, position: true, title: true },
+      select: { id: true, courseId: true, position: true, title: true, termId: true },
     });
     if (!section) throw new NotFoundException();
 
@@ -143,22 +143,40 @@ export class LessonService {
    */
   private async inheritMonths(
     lessonId: string,
-    section: { id: string; courseId: string; position: number },
+    section: { id: string; courseId: string; position: number; termId: string | null },
   ): Promise<void> {
+    // «الترم التاني ليه شهوره»: in a section of a term whose months are
+    // grouped under it, the neighbour has to carry one of THAT term's months
+    // (or an ungrouped one). Otherwise the first lecture of «الترم التاني»
+    // inherits «الشهر الرابع» of the first term, and that month's buyers get
+    // it free while the second term's month buyers find it padlocked.
+    const monthFilter =
+      section.termId === null
+        ? { some: {} }
+        : { some: { month: { OR: [{ termId: null }, { termId: section.termId }] } } };
     const neighbour = await this.prisma.lesson.findFirst({
       where: {
         courseId: section.courseId,
         id: { not: lessonId },
-        months: { some: {} },
+        months: monthFilter,
         OR: [{ sectionId: section.id }, { section: { position: { lt: section.position } } }],
       },
       orderBy: [{ section: { position: 'desc' } }, { position: 'desc' }, { id: 'desc' }],
-      select: { months: { select: { monthId: true, isPrimary: true } } },
+      select: { months: { select: { monthId: true, isPrimary: true, month: { select: { termId: true } } } } },
     });
     if (!neighbour) return;
 
+    const inherited = neighbour.months.filter(
+      (row) => section.termId === null || row.month.termId === null || row.month.termId === section.termId,
+    );
+    // Dropping a foreign-term primary can leave only extras; promote one so
+    // the lesson still has the primary month the editor expects.
+    if (inherited.length > 0 && !inherited.some((row) => row.isPrimary)) {
+      inherited[0] = { ...inherited[0]!, isPrimary: true };
+    }
+
     await this.prisma.lessonMonth.createMany({
-      data: neighbour.months.map((row) => ({
+      data: inherited.map((row) => ({
         lessonId,
         monthId: row.monthId,
         courseId: section.courseId,

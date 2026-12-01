@@ -99,7 +99,7 @@ interface MonthOfferingCourse {
   id: string;
   subjectId: string;
   requiresGrant: boolean;
-  months: readonly { id: string; isOpen: boolean }[];
+  months: readonly { id: string; isOpen: boolean; termId: string | null; priceCents: number | null }[];
 }
 
 /**
@@ -221,7 +221,7 @@ export class PaymentsService {
         // the course having any at all, and `isOpen` then decides which of
         // them may be bought. Twelve rows at the very most (`month_index` is
         // 1..12 by CHECK), so this is not a list worth paginating.
-        months: { select: { id: true, isOpen: true } },
+        months: { select: { id: true, isOpen: true, termId: true, priceCents: true } },
       },
     });
     if (!course || course.status !== 'published') throw new NotFoundException();
@@ -319,7 +319,7 @@ export class PaymentsService {
     // `amountCents`. For months it is the course's own per-month price times
     // how many were chosen: one transfer can buy «شهر ٢ و٣».
     const amountCents = isMonthPurchase
-      ? monthPurchaseAmountCents(planPriceCents, requestedMonthIds.length)
+      ? monthPurchaseAmountCents(planPriceCents, course.months, requestedMonthIds)
       : planPriceCents;
 
     /*
@@ -880,7 +880,7 @@ export class PaymentsService {
         id: true,
         subjectId: true,
         requiresGrant: true,
-        months: { select: { id: true, isOpen: true } },
+        months: { select: { id: true, isOpen: true, termId: true, priceCents: true } },
       },
     });
     if (!course) throw new NotFoundException();
@@ -972,14 +972,47 @@ export class PaymentsService {
   ): Promise<{ ownedMonthIds: string[]; coversAll: boolean }> {
     const grants = await client.accessGrant.findMany({
       where: { userId, OR: courseAccessScopes(course) },
-      select: { id: true, scope: true, monthId: true, validFrom: true, validUntil: true, revokedAt: true },
+      select: {
+        id: true,
+        scope: true,
+        monthId: true,
+        termId: true,
+        validFrom: true,
+        validUntil: true,
+        revokedAt: true,
+      },
     });
 
-    const slice = monthSliceOf(grants, new Date());
-    const onSale = course.months.filter((month) => month.isOpen).map((month) => month.id);
-    return slice.everything
-      ? { ownedMonthIds: onSale, coversAll: true }
-      : { ownedMonthIds: onSale.filter((id) => slice.monthIds.has(id)), coversAll: false };
+    const now = new Date();
+    const slice = monthSliceOf(grants, now);
+    const onSaleMonths = course.months.filter((month) => month.isOpen);
+    const onSale = onSaleMonths.map((month) => month.id);
+    if (!slice.everything) {
+      return { ownedMonthIds: onSale.filter((id) => slice.monthIds.has(id)), coversAll: false };
+    }
+
+    /*
+      «الترم التاني ليه شهوره». `monthSliceOf` reads a TERM grant as every
+      month, which is right for access (the term axis narrows it separately)
+      and wrong here once months are grouped by term: a «الترم الأول» student
+      would see every «الترم التاني» month as already bought, and `submit()`
+      would refuse to sell it to them. So when the only wide grants are term
+      grants, a term covers its OWN months (and ungrouped ones, as before) —
+      and a course-wide grant (year, admin) still covers everything.
+    */
+    const live = grants.filter((grant) => grantLiveness(grant, now) === 'live');
+    const termOnly = live.every(
+      (grant) => grant.scope === 'course_month' || (grant.scope === 'term' && grant.termId !== null),
+    );
+    if (!termOnly || onSaleMonths.every((month) => month.termId === null)) {
+      return { ownedMonthIds: onSale, coversAll: true };
+    }
+    const heldTerms = new Set(live.flatMap((grant) => (grant.scope === 'term' && grant.termId ? [grant.termId] : [])));
+    const heldMonths = new Set(live.flatMap((grant) => (grant.scope === 'course_month' && grant.monthId ? [grant.monthId] : [])));
+    const owned = onSaleMonths
+      .filter((month) => month.termId === null || heldTerms.has(month.termId) || heldMonths.has(month.id))
+      .map((month) => month.id);
+    return { ownedMonthIds: owned, coversAll: owned.length === onSale.length };
   }
 
   async adminList(query: AdminPaymentQuery): Promise<{ rows: AdminPaymentRow[]; rowCount: number }> {
@@ -1591,7 +1624,7 @@ export class PaymentsService {
           // EVERY month, open or not — `isOpen` is deliberately not a gate on
           // this route. See `AdminManualSubscribeSchema.monthIds`. Selected
           // anyway because `MonthOfferingCourse` carries it.
-          months: { select: { id: true, isOpen: true } },
+          months: { select: { id: true, isOpen: true, termId: true, priceCents: true } },
         },
       }),
     ]);
@@ -1662,7 +1695,7 @@ export class PaymentsService {
         ? { existingGrant: null, validUntil: null }
         : await this.resolvePurchaseExpiry(userId, input.courseId, input.plan, now);
     const amountCents = amountCollectedCents(
-      buysMonths ? monthPurchaseAmountCents(planPriceCents, monthIds.length) : planPriceCents,
+      buysMonths ? monthPurchaseAmountCents(planPriceCents, course.months, monthIds) : planPriceCents,
       input.isFree,
     );
 

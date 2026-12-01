@@ -474,6 +474,7 @@ export function CourseEditor({
                   months={months}
                   sections={course.sections}
                   monthlyPriced={course.monthlyPriceCents !== null}
+                  terms={course.terms}
                 />
               ) : undefined
             }

@@ -579,6 +579,10 @@ export function SubscribePanel({
    * that sells no months at all.
    */
   const [selectedMonthIds, setSelectedMonthIds] = useState<string[]>([]);
+  /** «الترم الأول ولا التاني؟» — which term's months the picker shows, when
+   *  the open months are grouped under more than one (see `monthTermChoices`).
+   *  `null` = not answered yet; the grid waits for it. */
+  const [monthTerm, setMonthTerm] = useState<string | null>(null);
   /** What the student already holds — read live beside everything else below,
    *  and `[]` when that read fails. The server refuses a month it has already
    *  sold either way (`submit()` runs the same check), so the worst a failed
@@ -871,6 +875,7 @@ export function SubscribePanel({
         if (wanted.length > 0) {
           setPlan('monthly');
           setTermId(null);
+          setMonthTerm(live.months.find((month) => month.id === wanted[0])?.termId ?? null);
           setSelectedMonthIds(wanted);
           setStep('chooseMonths');
           return;
@@ -1005,10 +1010,35 @@ export function SubscribePanel({
    * for why this one has no cached prop behind it.
    */
   const months = (livePlans ? livePlans.months : []).map((month) =>
-    // One price for any month, so the offer's is too — see
-    // `selectedMonthsTotalCents` for why the total is summed from these rows.
-    saleMonthlyCents !== null ? { ...month, priceCents: saleMonthlyCents } : month,
+    // The course's monthly offer reaches the months priced AT the course's
+    // monthly price; a month with its own price («شهور الترم التاني بـ١٨٠»)
+    // is charged that price — `monthPurchaseAmountCents` on the server.
+    saleMonthlyCents !== null && month.priceCents === monthlyPriceCents
+      ? { ...month, priceCents: saleMonthlyCents }
+      : month,
   );
+  /**
+   * The terms the months are grouped under, in the course's term order — the
+   * question the picker asks first when there is more than one answer. Empty
+   * (no question, every month on one grid, exactly as before) when no month
+   * is grouped or they all sit under the same term.
+   */
+  const monthTermChoices = (() => {
+    const grouped = new Set(months.flatMap((month) => (month.termId ? [month.termId] : [])));
+    // Every open term, held or not — `terms` above drops the ones this
+    // student owns, and a «الترم الأول» holder buying a «الترم التاني» month
+    // still needs both names to see which months are which.
+    const choices = (livePlans ? livePlans.terms : cachedTerms).filter((term) => grouped.has(term.id));
+    return choices.length > 1 || (choices.length === 1 && months.some((month) => (month.termId ?? null) === null))
+      ? choices
+      : [];
+  })();
+  const pickerMonths =
+    monthTermChoices.length === 0
+      ? months
+      : monthTerm === null
+        ? []
+        : months.filter((month) => (month.termId ?? null) === null || month.termId === monthTerm);
   /**
    * What a month purchase costs — summed from the CHOSEN months' own prices
    * rather than `monthlyPriceCents × count`.
@@ -1373,7 +1403,9 @@ export function SubscribePanel({
       setTermId(null);
       // Empty unless the URL named a month, and empty is the ordinary case —
       // see `preselectedMonthIds`.
-      setSelectedMonthIds((current) => (current.length > 0 ? current : preselectedMonthIds()));
+      const picked = selectedMonthIds.length > 0 ? selectedMonthIds : preselectedMonthIds();
+      setSelectedMonthIds(picked);
+      setMonthTerm(months.find((month) => month.id === picked[0])?.termId ?? null);
       setStep('chooseMonths');
       return;
     }
@@ -1407,6 +1439,20 @@ export function SubscribePanel({
     dropCoupon();
     setStep('form');
     carryCoupon({ plan: 'term', termId: next.id, monthIds: [] });
+  }
+
+  /** «الترم الأول ولا التاني؟» — a month of the other term cannot ride along
+   *  in the same selection, so switching drops it. */
+  function chooseMonthTerm(next: string) {
+    setError(null);
+    dropCoupon();
+    setMonthTerm(next);
+    setSelectedMonthIds((current) =>
+      current.filter((id) => {
+        const month = months.find((candidate) => candidate.id === id);
+        return month !== undefined && ((month.termId ?? null) === null || month.termId === next);
+      }),
+    );
   }
 
   /** Multi-select, because a student buys several months in ONE transfer —
@@ -1849,8 +1895,27 @@ export function SubscribePanel({
         {/* `.pay-choice__grid` for the cards' selected state (see `MonthCard`),
             re-flowed by `.bco-months` so a month title — a phrase, not a word —
             gets the width it needs. */}
+        {monthTermChoices.length > 0 ? (
+          <div className="bco-month-terms" role="group" aria-label={copy.subscribe.chooseMonthTerm}>
+            <p className="bco-month-terms__q">{copy.subscribe.chooseMonthTerm}</p>
+            <div className="bco-month-terms__row">
+              {monthTermChoices.map((term) => (
+                <button
+                  key={term.id}
+                  type="button"
+                  aria-pressed={monthTerm === term.id}
+                  className={cn('bco-month-term', monthTerm === term.id && 'bco-month-term--on')}
+                  onClick={() => chooseMonthTerm(term.id)}
+                >
+                  {term.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         <div className="pay-choice__grid bco-months">
-          {months.map((month) => (
+          {pickerMonths.map((month) => (
             <MonthCard
               key={month.id}
               month={month}

@@ -62,6 +62,11 @@ export const CourseMonthSchema = z.object({
    *  anyway so a later per-month price is a data change and not a contract
    *  change — see `CourseMonth.priceCents` in schema.prisma. */
   priceCents: z.number().int().min(0),
+  /** The term this month is sold under — the checkout asks for the term
+   *  first when the open months span more than one. `null` = ungrouped (every
+   *  month before terms had months). Defaulted so an API one deploy behind
+   *  still parses; read it as `?? null`. */
+  termId: z.uuid().nullish(),
 });
 export type CourseMonth = z.infer<typeof CourseMonthSchema>;
 
@@ -83,6 +88,9 @@ export const AdminCourseMonthSchema = CourseMonthSchema.extend({
    *  because it is what blocks opening ANY of them for sale, and the admin
    *  needs the number where the refusal happens rather than on another screen. */
   untaggedLessonCount: z.number().int().min(0),
+  /** The month's OWN price, or null when it follows the course's monthly
+   *  price — `priceCents` above is always the resolved figure. */
+  customPriceCents: z.number().int().nullish(),
 });
 export type AdminCourseMonth = z.infer<typeof AdminCourseMonthSchema>;
 
@@ -95,6 +103,11 @@ export const CourseMonthWriteSchema = z
     isOpen: z.boolean().default(true),
     /** `YYYY-MM-DD` or null. Never an access decision — see the model doc. */
     startsOn: z.iso.date().nullable().default(null),
+    /** A term of THIS course, or null for «مش تبع ترم». */
+    termId: z.uuid().nullable().optional(),
+    /** EGP cents; null = the course's monthly price. «شهور الترم التاني بـ١٨٠»
+     *  while the first term's stay at the course's 150. */
+    priceCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
   })
   .strict();
 export type CourseMonthWriteInput = z.infer<typeof CourseMonthWriteSchema>;
