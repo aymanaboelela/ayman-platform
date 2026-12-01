@@ -59,7 +59,6 @@ export const studioCopy = {
     n === 1 ? 'كورس واحد' : n === 2 ? 'كورسين' : n <= 10 ? `${n} كورسات` : `${n} كورس`,
   chipBooks: 'الكتب',
   chipFaq: 'أسئلة',
-  chipHonors: 'لوحة الشرف',
   chipQuotes: 'آراء',
 
   /** Shown in place of a section whose data has not arrived yet. */

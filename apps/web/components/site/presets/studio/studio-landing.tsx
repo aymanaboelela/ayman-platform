@@ -13,7 +13,8 @@ import { StudioCourses } from './studio-courses';
 import { StudioTracks } from './studio-tracks';
 import { StudioFaq } from './studio-faq';
 import { StudioCta } from './studio-cta';
-import { StudioStats, StudioQuotes, StudioHonors, StudioBooksLink } from './studio-simple';
+import { StudioStats, StudioQuotes, StudioBooksLink } from './studio-simple';
+import { HonorBoardSection } from '../../honor-board-section';
 import { PresetMotion } from '../motion/preset-motion';
 import type { PresetMotionConfig } from '../motion/preset-gsap';
 
@@ -32,7 +33,7 @@ const STUDIO_MOTION: PresetMotionConfig = {
     '.st-year',
     '.st-figure',
     '.st-quote',
-    '.st-honor-card',
+    '.honor-board__slot',
     '.st-q',
     '.st-section__foot',
     '.st-close',
@@ -270,8 +271,19 @@ function renderStudioBlock(
         <StudioQuotes key={block.id} title={props.titleAr} items={props.items} level={level} />
       );
 
+    /*
+     * The classic section itself, not a studio re-draw (owner, 2026-12-01,
+     * for Sabry: «تبقى شبه العادي»). The old `StudioHonors` card grid dropped
+     * the exam line, the medal and «عرض كل الأوائل» — the only way from the
+     * landing page to `/honor-board` — so the board read as half a feature.
+     * Its CSS is unscoped in `sections.css`, so it lands on this light page
+     * as it does on `classic`.
+     *
+     * Still `null` on an empty board: classic's reserved «؟» places are a
+     * promise made on Ayman's page; this preset never drew them.
+     */
     case 'honorBoard':
-      return <StudioHonors key={block.id} entries={honorBoard} level={level} />;
+      return honorBoard.length > 0 ? <HonorBoardSection key={block.id} entries={honorBoard} /> : null;
 
     case 'books':
       return (
