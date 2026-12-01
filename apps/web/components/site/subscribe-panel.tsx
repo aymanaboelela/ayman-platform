@@ -1013,7 +1013,7 @@ export function SubscribePanel({
     // student owns, and a «الترم الأول» holder buying a «الترم التاني» month
     // still needs both names to see which months are which.
     const choices = (livePlans ? livePlans.terms : cachedTerms).filter((term) => grouped.has(term.id));
-    return choices.length > 1 || (choices.length === 1 && months.some((month) => month.termId === null))
+    return choices.length > 1 || (choices.length === 1 && months.some((month) => (month.termId ?? null) === null))
       ? choices
       : [];
   })();
@@ -1022,7 +1022,7 @@ export function SubscribePanel({
       ? months
       : monthTerm === null
         ? []
-        : months.filter((month) => month.termId === monthTerm || month.termId === null);
+        : months.filter((month) => (month.termId ?? null) === null || month.termId === monthTerm);
   /**
    * What a month purchase costs — summed from the CHOSEN months' own prices
    * rather than `monthlyPriceCents × count`.
@@ -1434,7 +1434,7 @@ export function SubscribePanel({
     setSelectedMonthIds((current) =>
       current.filter((id) => {
         const month = months.find((candidate) => candidate.id === id);
-        return month !== undefined && (month.termId === null || month.termId === next);
+        return month !== undefined && ((month.termId ?? null) === null || month.termId === next);
       }),
     );
   }

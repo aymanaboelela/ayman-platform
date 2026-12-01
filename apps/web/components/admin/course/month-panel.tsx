@@ -355,7 +355,7 @@ function MonthTile({
       <p className="month-tile__state">
         {month.isOpen ? c.open : c.closed}
         {termTitle ? ` · ${termTitle}` : ''}
-        {month.customPriceCents !== null ? ` · ${formatCopy(c.ownPriceBadge, { price: poundsOf(month.customPriceCents) })}` : ''}
+        {month.customPriceCents != null ? ` · ${formatCopy(c.ownPriceBadge, { price: poundsOf(month.customPriceCents ?? null) })}` : ''}
       </p>
       {/* «لسه من غير محاضرات» and «لسه محدش مشترك» are their own sentences
           rather than a «٠»: a zero reads as a measurement that failed, and
@@ -418,7 +418,7 @@ function MonthTermAndPrice({
   const router = useRouter();
   const id = useId();
   const [pending, setPending] = useState(false);
-  const [draft, setDraft] = useState(poundsOf(month.customPriceCents));
+  const [draft, setDraft] = useState(poundsOf(month.customPriceCents ?? null));
   const [dirty, setDirty] = useState(false);
 
   async function save(input: { termId?: string | null; priceCents?: number | null }) {
@@ -427,7 +427,7 @@ function MonthTermAndPrice({
     setPending(false);
     if (!result.ok) {
       toast.error(result.message);
-      setDraft(poundsOf(month.customPriceCents));
+      setDraft(poundsOf(month.customPriceCents ?? null));
       return;
     }
     toast.success(copy.admin.common.saved);
@@ -440,11 +440,11 @@ function MonthTermAndPrice({
     const parsed = parsePounds(draft);
     if (parsed.kind === 'invalid') {
       toast.error(copy.admin.course.priceInvalid);
-      setDraft(poundsOf(month.customPriceCents));
+      setDraft(poundsOf(month.customPriceCents ?? null));
       return;
     }
     const priceCents = parsed.kind === 'empty' ? null : parsed.cents;
-    if (priceCents === month.customPriceCents) return;
+    if (priceCents === (month.customPriceCents ?? null)) return;
     void save({ priceCents });
   }
 

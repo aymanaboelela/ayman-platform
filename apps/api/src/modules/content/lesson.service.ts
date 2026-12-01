@@ -172,7 +172,7 @@ export class LessonService {
     // Dropping a foreign-term primary can leave only extras; promote one so
     // the lesson still has the primary month the editor expects.
     if (inherited.length > 0 && !inherited.some((row) => row.isPrimary)) {
-      inherited[0] = { ...inherited[0], isPrimary: true };
+      inherited[0] = { ...inherited[0]!, isPrimary: true };
     }
 
     await this.prisma.lessonMonth.createMany({

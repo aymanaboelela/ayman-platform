@@ -65,8 +65,8 @@ export const CourseMonthSchema = z.object({
   /** The term this month is sold under — the checkout asks for the term
    *  first when the open months span more than one. `null` = ungrouped (every
    *  month before terms had months). Defaulted so an API one deploy behind
-   *  still parses. */
-  termId: z.uuid().nullable().default(null),
+   *  still parses; read it as `?? null`. */
+  termId: z.uuid().nullish(),
 });
 export type CourseMonth = z.infer<typeof CourseMonthSchema>;
 
@@ -90,7 +90,7 @@ export const AdminCourseMonthSchema = CourseMonthSchema.extend({
   untaggedLessonCount: z.number().int().min(0),
   /** The month's OWN price, or null when it follows the course's monthly
    *  price — `priceCents` above is always the resolved figure. */
-  customPriceCents: z.number().int().nullable().default(null),
+  customPriceCents: z.number().int().nullish(),
 });
 export type AdminCourseMonth = z.infer<typeof AdminCourseMonthSchema>;
 
