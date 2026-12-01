@@ -185,8 +185,8 @@ describe('two about blocks can sit on one page', () => {
 /**
  * «هنا ضابطها إن هو الصورة وكل حاجة» — the board had a winner on it
  * (`rank: 1`, real `photoKey`) and this preset drew a bare name-and-course
- * line, no face at all. `StudioHonors` rendered no `<HonorFace>` of any
- * kind; the classic board's own component was never wired in.
+ * line, no face at all. Since 2026-12-01 the preset draws the classic
+ * `<HonorBoardSection>` itself (exam line, medal, «عرض كل الأوائل»).
  */
 describe('the honour board has a face on it', () => {
   function entry(overrides: Partial<import('@ayman/contracts/admin/exams').HonorBoardEntry> = {}) {
@@ -233,6 +233,18 @@ describe('the honour board has a face on it', () => {
     expect(face?.querySelector('svg.honor-avatar')).not.toBeNull();
   });
 
+  it('is the classic section, with the way through to the full board', async () => {
+    const { container } = render(
+      await StudioLanding({
+        blocks: [block(HERO), block({ type: 'honorBoard' })],
+        honorBoard: [entry()],
+      }),
+    );
+
+    expect(container.querySelector('#honor-board .honor-board__slot--filled')).not.toBeNull();
+    expect(container.querySelector('a[href="/honor-board"]')).not.toBeNull();
+  });
+
   it('still stands down on an empty board, face or no face', async () => {
     const { container } = render(
       await StudioLanding({
@@ -241,7 +253,7 @@ describe('the honour board has a face on it', () => {
       }),
     );
 
-    expect(container.querySelector('#honors')).toBeNull();
+    expect(container.querySelector('#honor-board')).toBeNull();
     expect(container.querySelector('.honor-board__slot-avatar')).toBeNull();
   });
 });
