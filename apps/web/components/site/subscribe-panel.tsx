@@ -581,6 +581,7 @@ export function SubscribePanel({
   const [selectedMonthIds, setSelectedMonthIds] = useState<string[]>([]);
   /** «الترم الأول ولا التاني؟» — which term's months the picker shows, when
    *  the open months are grouped under more than one (see `monthTermChoices`).
+   *  A view, not a filter on the cart: picks from the other term stay chosen.
    *  `null` = not answered yet; the grid waits for it. */
   const [monthTerm, setMonthTerm] = useState<string | null>(null);
   /** What the student already holds — read live beside everything else below,
@@ -1441,18 +1442,13 @@ export function SubscribePanel({
     carryCoupon({ plan: 'term', termId: next.id, monthIds: [] });
   }
 
-  /** «الترم الأول ولا التاني؟» — a month of the other term cannot ride along
-   *  in the same selection, so switching drops it. */
+  /** «الترم الأول ولا التاني؟» — only which term's months the grid SHOWS.
+   *  The selection survives the switch: one transfer may carry months of both
+   *  terms («شهور من هنا وشهور من هنا»), and the server prices each month on
+   *  its own row (`monthPurchaseAmountCents`), so nothing has to be dropped. */
   function chooseMonthTerm(next: string) {
     setError(null);
-    dropCoupon();
     setMonthTerm(next);
-    setSelectedMonthIds((current) =>
-      current.filter((id) => {
-        const month = months.find((candidate) => candidate.id === id);
-        return month !== undefined && ((month.termId ?? null) === null || month.termId === next);
-      }),
-    );
   }
 
   /** Multi-select, because a student buys several months in ONE transfer —
@@ -1898,6 +1894,7 @@ export function SubscribePanel({
         {monthTermChoices.length > 0 ? (
           <div className="bco-month-terms" role="group" aria-label={copy.subscribe.chooseMonthTerm}>
             <p className="bco-month-terms__q">{copy.subscribe.chooseMonthTerm}</p>
+            <p className="bco-month-terms__hint">{copy.subscribe.chooseMonthTermMix}</p>
             <div className="bco-month-terms__row">
               {monthTermChoices.map((term) => (
                 <button
@@ -1908,6 +1905,13 @@ export function SubscribePanel({
                   onClick={() => chooseMonthTerm(term.id)}
                 >
                   {term.title}
+                  {/* How many of THIS term's months are already in the cart —
+                      the other tab's picks are out of sight, so the badge is
+                      what tells the student they are still there. */}
+                  {(() => {
+                    const picked = months.filter((month) => month.termId === term.id && selectedMonthIds.includes(month.id)).length;
+                    return picked > 0 ? <span className="bco-month-term__count">{picked}</span> : null;
+                  })()}
                 </button>
               ))}
             </div>
