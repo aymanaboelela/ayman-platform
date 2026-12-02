@@ -3004,6 +3004,9 @@ export const copy = {
      */
     chooseMonthsHint: 'كل شهر بيفتح محاضراته هو، ومابيخلصش بعد مدة. ينفع اختيار أكتر من شهر في تحويل واحد.',
     chooseMonthTerm: 'الشهور دي من أنهي ترم؟',
+    /** Under the term question: switching terms keeps what was picked, so a
+     *  student can buy months of both terms in one transfer. */
+    chooseMonthTermMix: 'ينفع تختار شهور من الترمين مع بعض في نفس التحويل.',
     /** `{count}` — published lectures in this month, 0 and 11 upward. The
      *  other counts use the three forms below, through `arabicCount`
      *  (`@ayman/contracts/arabic-count`) — «3 محاضرة» is not how it is said. */
