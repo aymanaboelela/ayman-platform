@@ -1054,7 +1054,7 @@ describe('proxy — an edge-cacheable page sets no cookie', () => {
  * «الموقع طلّعني» after exactly 90 days: the session row rolled on the server,
  * the browser's cookie never did. See `refreshSessionCookie` in `proxy.ts`.
  */
-describe('proxy — a confirmed session gets its cookie re-issued for another 90 days', () => {
+describe('proxy — a confirmed session gets its cookie re-issued for the full session lifetime', () => {
   const ok = () =>
     new Response(JSON.stringify({ id: 's', role: 'student', permissions: [], onboardingCompleted: true }), {
       status: 200,

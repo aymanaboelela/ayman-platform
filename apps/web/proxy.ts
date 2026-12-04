@@ -561,7 +561,7 @@ const SIGNED_OUT: AuthState = { authenticated: false, onboardingCompleted: false
 /**
  * Must equal `SESSION_SECONDS` in `apps/api/src/auth/auth.config.ts`.
  */
-export const SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 90;
+export const SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 400;
 
 /**
  * Requests whose session cookie the API has just answered 200 for, in this
