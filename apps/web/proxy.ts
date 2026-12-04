@@ -558,6 +558,55 @@ export function decideRedirect(pathname: string, auth: AuthState): RedirectDecis
  */
 const SIGNED_OUT: AuthState = { authenticated: false, onboardingCompleted: false };
 
+/**
+ * Must equal `SESSION_SECONDS` in `apps/api/src/auth/auth.config.ts`.
+ */
+export const SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 90;
+
+/**
+ * Requests whose session cookie the API has just answered 200 for, in this
+ * proxy invocation. A WeakMap rather than a return value so the redirect
+ * matrix keeps its shape; the entry dies with the request.
+ */
+const CONFIRMED_SESSION = new WeakMap<NextRequest, true>();
+
+/**
+ * «الموقع طلّعني» — the 90-day session was rolling on the SERVER only.
+ *
+ * Better Auth slides the session ROW's expiry once a day (`updateAge`) and
+ * writes the matching fresh cookie onto the response of whatever call did the
+ * sliding. On this site that call is always server-to-server: `AuthGuard`
+ * reads `auth.api.getSession()` without `returnHeaders`, and the callers are
+ * this proxy and Server Components, none of which hand a `Set-Cookie` back to
+ * the browser. So the row kept moving and the browser's cookie kept the
+ * Max-Age it got at sign-in: exactly 90 days after logging in, a student who
+ * used the site every day lost the cookie and met the login form, holding a
+ * session the database still considered live. Sessions became 90 days long
+ * on 2026-08-03, so everyone who signed in that August started dropping out
+ * in November.
+ *
+ * The fix re-issues the SAME cookie value with a fresh Max-Age, and only on a
+ * request where `/api/session` just said 200 for that very value, so a
+ * revoked or forged cookie is never extended. The row's own expiry still
+ * decides whether the session is valid; this only stops the browser from
+ * forgetting it first. Attributes mirror `advanced.cookies.session_token` in
+ * the API config: `__Host-` requires Secure + Path=/ and no Domain.
+ */
+export function refreshSessionCookie(request: NextRequest, response: NextResponse): void {
+  if (!CONFIRMED_SESSION.has(request)) return;
+  for (const name of SESSION_COOKIE_NAMES) {
+    const value = request.cookies.get(name)?.value;
+    if (!value) continue;
+    response.cookies.set(name, value, {
+      httpOnly: true,
+      secure: name.startsWith('__Host-'),
+      sameSite: 'lax',
+      path: '/',
+      maxAge: SESSION_COOKIE_MAX_AGE,
+    });
+  }
+}
+
 async function resolveAuthState(request: NextRequest): Promise<AuthState | null> {
   const cookie = request.headers.get('cookie');
   const inconclusive =
@@ -578,6 +627,7 @@ async function resolveAuthState(request: NextRequest): Promise<AuthState | null>
     const permissions = Array.isArray(body.permissions)
       ? body.permissions.filter((permission): permission is string => typeof permission === 'string')
       : [];
+    CONFIRMED_SESSION.set(request, true);
     return {
       authenticated: true,
       onboardingCompleted: body.onboardingCompleted === true,
@@ -1411,6 +1461,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     const response = NextResponse.redirect(redirectTarget);
     applyBaseSecurityHeaders(response.headers, DEV);
     ensureCsrfCookie(request, response);
+    refreshSessionCookie(request, response);
     return response;
   }
 
@@ -1487,6 +1538,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
    */
   response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   ensureCsrfCookie(request, response);
+  refreshSessionCookie(request, response);
   return response;
 }
 

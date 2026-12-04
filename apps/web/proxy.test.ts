@@ -19,6 +19,7 @@ import {
   isGuardianRoute,
   isEdgeCacheable,
   EDGE_CACHE_HEADER,
+  SESSION_COOKIE_MAX_AGE,
   proxy,
 } from './proxy';
 import { NextRequest } from 'next/server';
@@ -1047,4 +1048,59 @@ describe('proxy — an edge-cacheable page sets no cookie', () => {
     expect(response.headers.get(EDGE_CACHE_HEADER)).toBeNull();
     expect(response.headers.get('set-cookie')).toContain('__Host-csrf=');
   });
+});
+
+/**
+ * «الموقع طلّعني» after exactly 90 days: the session row rolled on the server,
+ * the browser's cookie never did. See `refreshSessionCookie` in `proxy.ts`.
+ */
+describe('proxy — a confirmed session gets its cookie re-issued for another 90 days', () => {
+  const ok = () =>
+    new Response(JSON.stringify({ id: 's', role: 'student', permissions: [], onboardingCompleted: true }), {
+      status: 200,
+    });
+  const sessionSetCookie = (response: Response) =>
+    response.headers.getSetCookie().find((line) => line.includes('session_token='));
+
+  it('re-issues the same value with a fresh Max-Age and the __Host- attributes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok()));
+    const response = await proxy(
+      new NextRequest('https://localhost/dashboard', {
+        headers: { cookie: '__Host-session_token=tok.sig%2B%3D' },
+      }),
+    );
+    const line = sessionSetCookie(response) ?? '';
+    expect(line).toContain('__Host-session_token=tok.sig%2B%3D');
+    expect(line).toContain(`Max-Age=${SESSION_COOKIE_MAX_AGE}`);
+    expect(line).toMatch(/HttpOnly/i);
+    expect(line).toMatch(/Secure/i);
+    expect(line).toMatch(/SameSite=lax/i);
+    expect(line).toContain('Path=/');
+    expect(line).not.toMatch(/Domain=/i);
+    vi.unstubAllGlobals();
+  });
+
+  it('re-issues it on the /login → next redirect too', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok()));
+    const response = await proxy(
+      new NextRequest('http://localhost/login', { headers: { cookie: 'session_token=v' } }),
+    );
+    expect(response.headers.get('location')).not.toBeNull();
+    expect(sessionSetCookie(response)).toContain(`Max-Age=${SESSION_COOKIE_MAX_AGE}`);
+    vi.unstubAllGlobals();
+  });
+
+  for (const [label, answer] of [
+    ['refused (401)', () => new Response('{}', { status: 401 })],
+    ['inconclusive (503)', () => new Response('{}', { status: 503 })],
+  ] as const) {
+    it(`never extends a cookie the API ${label}`, async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => answer()));
+      const response = await proxy(
+        new NextRequest('http://localhost/dashboard', { headers: { cookie: 'session_token=v' } }),
+      );
+      expect(sessionSetCookie(response)).toBeUndefined();
+      vi.unstubAllGlobals();
+    });
+  }
 });
