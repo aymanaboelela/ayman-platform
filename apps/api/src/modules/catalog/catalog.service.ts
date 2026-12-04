@@ -76,6 +76,8 @@ export class CatalogService {
         saleEndsAt: true,
         // Every month's open flag, for `monthlyOnSale` — at most twelve rows.
         months: { select: { isOpen: true } },
+        // Sellable terms only — the card's «ترم أول + ترم تاني» line.
+        terms: { where: { isOpen: true, priceCents: { not: null } }, select: { id: true } },
         bookTitle: true,
         contentComplete: true,
         bookPriceCents: true,
@@ -132,6 +134,7 @@ export class CatalogService {
       bookPriceCents: courseBook(row).bookPriceCents,
       contentComplete: row.contentComplete,
       lessonCount: row.lessons.filter(isLecture).length,
+      termCount: row.terms.length,
       // The video's real duration wins; estimatedSeconds is the fallback for
       // text and attachment lessons that have no duration of their own.
       totalSeconds: row.lessons.reduce(

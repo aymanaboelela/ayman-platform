@@ -99,6 +99,14 @@ export const CatalogCourseSchema = z.object({
   coverKey: z.string().nullable(),
   lessonCount: z.number().int().min(0),
   totalSeconds: z.number().int().min(0),
+  /**
+   * How many terms the course sells right now (open and priced). The card
+   * shows «ترم أول + ترم تاني» instead of the monthly price once there are
+   * two — a split course is bought by the term, and «150 ج / الشهر» on its
+   * card quoted a plan the subscribe page no longer leads with. Optional so a
+   * web build newer than the API parses during a deploy.
+   */
+  termCount: z.number().int().min(0).optional(),
   forGeneral: z.boolean(),
   forLanguages: z.boolean(),
   /**
