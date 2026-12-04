@@ -577,6 +577,12 @@ const admin = {
      *  than trusting a switch that flipped silently. */
     closedRevoked: 'اتقفل الترم، وسحبنا الوصول من {n} طالب كان مشترك فيه.',
     closedNoOne: 'اتقفل الترم — محدش كان مشترك فيه لسه.',
+    /** «كارت الترم» — what the student sees on the subscribe page. */
+    cardToggle: 'شكل الكارت في صفحة الاشتراك',
+    cover: 'صورة الترم',
+    coverHint: 'بتظهر فوق كارت الترم في صفحة الاشتراك. أحسن مقاس ١٢٠٠ × ٦٠٠. لو مفيش صورة، الكارت بيظهر من غيرها.',
+    subtitleLabel: 'السطر اللي تحت اسم الترم',
+    subtitlePlaceholder: 'مثلًا: الوحدات ١ – ٤ + مراجعة الترم الأول',
     reopened: 'اتفتح الترم تاني للاشتراك.',
     actionFailed: 'حصل خطأ، حاول تاني',
     /** The section editor's own "which term" dropdown. */

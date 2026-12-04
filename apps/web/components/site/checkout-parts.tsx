@@ -242,9 +242,12 @@ export function AmountCard({
   icon: ReactNode;
   label: string;
   value: string;
-  digits: string;
-  copyLabel: string;
-  copiedLabel: string;
+  /** With `copyLabel`/`copiedLabel`, a «نسخ المبلغ» button. The subscribe
+   *  step leaves all three out — the instructor asked for the button gone
+   *  there; the book checkout keeps it. */
+  digits?: string;
+  copyLabel?: string;
+  copiedLabel?: string;
 }) {
   return (
     <div className="bco-amount">
@@ -255,7 +258,9 @@ export function AmountCard({
         <p className="bco-amount__label">{label}</p>
         <p className="bco-amount__value">{value}</p>
       </div>
-      <CopyButton text={digits} label={copyLabel} copiedLabel={copiedLabel} />
+      {digits && copyLabel && copiedLabel ? (
+        <CopyButton text={digits} label={copyLabel} copiedLabel={copiedLabel} />
+      ) : null}
     </div>
   );
 }

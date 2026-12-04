@@ -122,9 +122,12 @@ function respondWith({
   submissions = [],
   ownedMonthIds,
   coversAll = false,
+  ownedTermIds = [],
   walletBalanceCents,
   couponsOn = false,
 }: {
+  /** Terms the student already holds — `OWNED_MONTHS_SCHEMA` defaults it. */
+  ownedTermIds?: string[];
   /** The `coupons` feature on this stack — off unless a case says so. */
   couponsOn?: boolean;
   course?: unknown;
@@ -142,7 +145,7 @@ function respondWith({
     if (path === OWNED_MONTHS_PATH) {
       return ownedMonthIds === undefined
         ? Promise.reject(new Error('unauthorized'))
-        : Promise.resolve({ ownedMonthIds, coversAll });
+        : Promise.resolve({ ownedMonthIds, coversAll, ownedTermIds, coversAllTerms: false });
     }
     if (path === '/api/payments/submissions/me') return Promise.resolve(submissions);
     if (path === '/api/entitlements') return Promise.resolve({ features: { coupons: couponsOn } });
@@ -260,7 +263,7 @@ describe('SubscribePanel', () => {
     apiGet.mockImplementation((path: string) => {
       if (path === '/api/payments/submissions/me') return Promise.reject(new Error('429'));
       if (path.startsWith('/api/catalog/courses/')) return Promise.resolve(liveCourse());
-      if (path === OWNED_MONTHS_PATH) return Promise.resolve({ ownedMonthIds: [] });
+      if (path === OWNED_MONTHS_PATH) return Promise.resolve({ ownedMonthIds: [], ownedTermIds: [] });
       if (path === '/api/entitlements') return Promise.resolve({ features: {} });
       return Promise.resolve(liveSettings());
     });
@@ -1291,5 +1294,81 @@ describe('a coupon named in the link', () => {
 
     expect(await screen.findByText(copy.subscribe.planMonthlyLabel)).toBeTruthy();
     expect(router.replace).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * «كارت الترم» — a course whose months sit under its terms draws one card per
+ * term (whole term + its months as rows) instead of the «شهر / ترم / سنة» grid.
+ */
+describe('term cards', () => {
+  const TERM_ONE: CatalogCourseTerm = {
+    id: '55555555-5555-4555-8555-555555555555',
+    title: 'الترم الأول',
+    priceCents: 50000,
+    subtitle: 'الوحدات ١ – ٤ + مراجعة الترم الأول',
+  };
+  const TERM_TWO: CatalogCourseTerm = {
+    id: '66666666-6666-4666-8666-666666666666',
+    title: 'الترم التاني + المراجعات النهائية',
+    priceCents: 60000,
+  };
+  const monthOf = (n: number, termId: string, priceCents: number): CourseMonth => ({
+    ...MONTH_ONE,
+    id: `7777777${n}-7777-4777-8777-777777777777`,
+    monthIndex: n,
+    title: `الشهر ${n}`,
+    priceCents,
+    termId,
+  });
+  const MONTHS = [
+    ...[1, 2, 3, 4].map((n) => monthOf(n, TERM_ONE.id, 15000)),
+    ...[5, 6, 7, 8, 9].map((n) => monthOf(n, TERM_TWO.id, 18000)),
+  ];
+
+  function open(overrides: Parameters<typeof respondWith>[0] = {}) {
+    respondWith({
+      course: liveCourse({ monthlyPriceCents: 15000, yearlyPriceCents: 95000, terms: [TERM_ONE, TERM_TWO], months: MONTHS }),
+      settings: liveSettings(),
+      ownedMonthIds: [],
+      ...overrides,
+    });
+    render(<Panel />);
+  }
+
+  it('shows each term with both prices and what the whole term saves', async () => {
+    open();
+
+    expect(await screen.findByText(copy.subscribe.chooseTermCardsTitle)).toBeTruthy();
+    expect(screen.getByText(TERM_ONE.subtitle as string)).toBeTruthy();
+    // 4 × 150 − 500 and 5 × 180 − 600, and the year against both terms.
+    expect(screen.getByText(formatCopy(copy.subscribe.termCardSave, { amount: '100' }))).toBeTruthy();
+    expect(screen.getByText(formatCopy(copy.subscribe.termCardSave, { amount: '300' }))).toBeTruthy();
+    expect(screen.getByText(formatCopy(copy.subscribe.termCardSave, { amount: '150' }))).toBeTruthy();
+    // The old grid is not drawn beside it.
+    expect(screen.queryByText(copy.subscribe.planTermLabel)).toBeNull();
+    expect(screen.queryByText(copy.subscribe.planMonthlyLabel)).toBeNull();
+  });
+
+  it('opens the month picker on the tapped term, with no «أنهي ترم؟»', async () => {
+    open();
+
+    const monthly = await screen.findAllByRole('button', { name: new RegExp(`^${copy.subscribe.termCardMonthly}`) });
+    fireEvent.click(monthly[1] as HTMLButtonElement);
+
+    expect(
+      await screen.findByText(formatCopy(copy.subscribe.chooseTermMonthsTitle, { term: TERM_TWO.title })),
+    ).toBeTruthy();
+    expect(screen.queryByText(copy.subscribe.chooseMonthTerm)).toBeNull();
+    expect(screen.getByText('الشهر 5')).toBeTruthy();
+    expect(screen.queryByText('الشهر 1')).toBeNull();
+  });
+
+  it('offers a term holder only the other term, and not the year', async () => {
+    open({ ownedTermIds: [TERM_ONE.id] });
+
+    expect(await screen.findByText(TERM_TWO.title)).toBeTruthy();
+    expect(screen.queryByText(TERM_ONE.title)).toBeNull();
+    expect(screen.queryByText(copy.subscribe.planYearlyLabel)).toBeNull();
   });
 });

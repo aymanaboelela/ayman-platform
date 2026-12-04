@@ -1728,3 +1728,188 @@
   unicode-bidi: isolate;
   font-family: var(--font-mono);
 }
+
+/* ── «كارت الترم» ─────────────────────────────────────────────────────────
+ *
+ * One card per term on the plan step (`TermCard` in subscribe-panel.tsx): an
+ * optional 2:1 picture, the name and its line, then the ways to buy it as
+ * rows. The recommended row (`--best`) carries the «توفير» ribbon on its top
+ * edge, so the gap between rows leaves the ribbon room to sit in.
+ */
+.bco-term-cards {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.bco-term-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  border-radius: 1rem;
+  background: var(--bco-field);
+}
+
+.bco-term-card__media {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  background: color-mix(in oklch, var(--a-9), transparent 85%);
+}
+
+.bco-term-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 0.875rem 0.875rem 1rem;
+}
+
+.bco-term-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding-inline: 0.125rem;
+}
+
+.bco-term-card__title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: var(--fw-bold);
+  line-height: 1.4;
+}
+
+.bco-term-card__sub {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--n-11);
+}
+
+.bco-term-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  inline-size: 100%;
+  padding: 0.75rem;
+  border: 1.5px solid color-mix(in oklch, var(--a-9), transparent 78%);
+  border-radius: 0.875rem;
+  background: var(--bco-card);
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color var(--d-hover) var(--ease),
+    box-shadow var(--d-hover) var(--ease);
+}
+
+@media (hover: hover) {
+  .bco-term-opt:hover {
+    border-color: color-mix(in oklch, var(--a-9), transparent 35%);
+    box-shadow: 0 4px 14px color-mix(in oklch, var(--a-9), transparent 85%);
+  }
+}
+
+.bco-term-opt:focus-visible {
+  outline: 2px solid var(--a-9);
+  outline-offset: 2px;
+}
+
+.bco-term-opt--best {
+  border-color: color-mix(in oklch, var(--a-9), transparent 50%);
+  background: color-mix(in oklch, var(--a-9), var(--bco-card) 93%);
+}
+
+/* Room under the ribbon so it never sits on the price. */
+.bco-term-opt--ribbon {
+  margin-block-start: 0.5rem;
+  padding-block-start: 1.25rem;
+}
+
+.bco-term-opt__ribbon {
+  position: absolute;
+  inset-block-start: -0.75rem;
+  inset-inline-end: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1875rem 0.625rem 0.1875rem 0.5625rem;
+  border-radius: var(--r-full);
+  background: linear-gradient(135deg, color-mix(in oklch, var(--ok), white 14%), var(--ok));
+  /* White on green in both themes — the ribbon is the same green in dark. */
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 3px var(--bco-field),
+    0 4px 10px color-mix(in oklch, var(--ok), transparent 72%);
+}
+
+.bco-term-opt__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 0.75rem;
+  background: color-mix(in oklch, var(--a-9), transparent 84%);
+  color: var(--a-11);
+}
+
+.bco-term-opt--best .bco-term-opt__icon {
+  background: var(--a-9);
+  color: var(--on-accent-ink);
+}
+
+.bco-term-opt__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-inline-size: 0;
+}
+
+.bco-term-opt__name {
+  font-size: 0.9375rem;
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+
+.bco-term-opt__hint {
+  font-size: 0.75rem;
+  color: var(--n-11);
+}
+
+.bco-term-opt__price {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1875rem;
+  min-inline-size: 5.75rem;
+}
+
+.bco-term-opt__amount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.1875rem;
+  color: var(--a-11);
+}
+
+.bco-term-opt__amount b {
+  font-size: 1.375rem;
+  line-height: 1.1;
+}
+
+.bco-term-opt__amount span {
+  font-size: 0.75rem;
+  font-weight: var(--fw-bold);
+}
+
+.bco-term-opt__foot,
+.bco-term-opt__was {
+  font-size: 0.6875rem;
+  color: var(--n-10);
+}

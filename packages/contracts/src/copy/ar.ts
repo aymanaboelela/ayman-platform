@@ -2986,6 +2986,34 @@ export const copy = {
     saleSummary: 'خصم العرض',
     chooseTermTitle: 'الترمات المتاحة',
 
+    // ── «كارت الترم» — a course whose months sit under its terms ─────────
+    /**
+     * The plan step draws one card per term still to buy: the whole term and
+     * its months as rows, so the student sees both prices and what the term
+     * saves on one card (the instructor's ask). See `TermCard` in
+     * `subscribe-panel.tsx`. Masdar and nouns only — no imperative, no
+     * gendered address (CLAUDE.md §7).
+     */
+    chooseTermCardsTitle: 'اختيار الترم',
+    termCardFull: 'الترم كامل',
+    termCardFullHint: 'كل شهور الترم مرة واحدة',
+    termCardMonthly: 'بالشهر',
+    termCardMonthlyHint: 'شهر واحد أو أكتر',
+    /** Under the price of a one-off purchase (the whole term, the year). */
+    termCardOnce: 'مرة واحدة',
+    /** Under the price of the month row. */
+    termCardPerMonth: 'للشهر',
+    /** The ribbon on the whole-term row — `{amount}` is the term's months
+     *  summed minus the term's price. Not drawn when that is zero or less. */
+    termCardSave: 'توفير {amount} جنيه',
+    /** The year card's one row — both terms in one transfer. */
+    yearCardBoth: 'الترمين',
+    yearCardHint: 'كل الشهور',
+    /** The currency word beside a big price figure. */
+    currency: 'جنيه',
+    /** The month picker opened from a term card — `{term}` is its name. */
+    chooseTermMonthsTitle: '{term} — الشهر الكام؟',
+
     // ── «شهر» when the course sells by curriculum month ──────────────────
     /**
      * The screen «شهر» leads to on a course whose instructor has configured

@@ -224,6 +224,12 @@ export const CatalogCourseTermSchema = z.object({
     .int()
     .nullish()
     .describe('Egyptian piastres. The term price during a running offer; null when there is none.'),
+  /** «كارت الترم» — the line under the term's name on the subscribe card.
+   *  `nullish` so a web build that lands before its API still parses. */
+  subtitle: z.string().nullish(),
+  /** «صورة الترم» — a storage KEY, never a URL (the `coverKey` rule
+   *  everywhere else); the web turns it into one with `mediaUrl()`. */
+  coverKey: z.string().nullish(),
 });
 export type CatalogCourseTerm = z.infer<typeof CatalogCourseTermSchema>;
 

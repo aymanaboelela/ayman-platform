@@ -234,7 +234,7 @@ export class CatalogService {
         terms: {
           where: { isOpen: true, priceCents: { not: null } },
           orderBy: [{ position: 'asc' }, { id: 'asc' }],
-          select: { id: true, title: true, priceCents: true, salePriceCents: true },
+          select: { id: true, title: true, priceCents: true, salePriceCents: true, subtitle: true, coverKey: true },
         },
         // «الأشهر اللي يقدر يشترك فيها». OPEN ones only, same reasoning as
         // terms one line up: a closed month is not for sale and offering it
@@ -372,6 +372,8 @@ export class CatalogService {
         // actually return null for.
         priceCents: term.priceCents as number,
         salePriceCents: publicTermSale(row, term),
+        subtitle: term.subtitle,
+        coverKey: term.coverKey,
       })),
       upcomingTerms,
       lessonCount: lessons.filter(isLecture).length,

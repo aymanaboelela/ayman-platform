@@ -66,6 +66,9 @@ const AdminCourseDetailSchema = z.object({
       isOpen: z.boolean(),
       priceCents: z.number().int().nullable(),
       salePriceCents: z.number().int().nullable().default(null),
+      /** «كارت الترم» — defaulted so an API that predates them still parses. */
+      subtitle: z.string().nullable().default(null),
+      coverKey: z.string().nullable().default(null),
       /** Live term grants — what closing this term would revoke. Optional:
        *  during a rolling deploy the API answering may predate the field, and
        *  a missing count must degrade to a confirmation without a number, not

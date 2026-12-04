@@ -764,7 +764,13 @@ export async function createTermAction(
 export async function updateTermAction(
   courseId: string,
   termId: string,
-  input: { title?: string; priceCents?: number | null; salePriceCents?: number | null },
+  input: {
+    title?: string;
+    priceCents?: number | null;
+    salePriceCents?: number | null;
+    subtitle?: string | null;
+    coverKey?: string | null;
+  },
 ): Promise<ActionResult> {
   try {
     await apiSend('PATCH', `/api/admin/terms/${termId}`, CourseTermSchema, input);

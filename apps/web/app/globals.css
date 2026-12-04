@@ -1786,6 +1786,13 @@ html[data-player-fullscreen] .route-fade {
   aspect-ratio: 3 / 4;
 }
 
+/* «صورة الترم» — 2:1, the frame the subscribe page's term card draws. Wider
+   than the 18rem cover so a 2:1 picture is not a sliver. */
+.media-key__preview--wide {
+  inline-size: min(22rem, 100%);
+  aspect-ratio: 2 / 1;
+}
+
 /* «البانرات الترويجية» — 3:1, the frame the dashboard strip draws. Full
    width of the form: at 18rem a 3:1 strip is 6rem tall, too thin to judge a
    line of text printed on the picture. */

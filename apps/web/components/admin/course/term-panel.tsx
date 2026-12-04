@@ -22,6 +22,7 @@ import { Switch } from '@ayman/ui/components/switch';
 import { createTermAction, setTermOpenAction, updateTermAction } from '@/app/(admin)/admin/courses/actions';
 import type { AdminCourseDetail } from '@/app/(admin)/admin/courses/[id]/page';
 import { parsePounds, poundsOf } from '@/lib/pounds';
+import { MediaKeyField } from '../media-key-field';
 import { InlineTitle } from './inline-title';
 
 const c = copy.admin.term;
@@ -165,10 +166,69 @@ export function TermPriceFields({
  * dialog names that number BEFORE the press; opening stays one click, because
  * it takes nothing from anybody.
  */
+/**
+ * «كارت الترم» — the picture and the one line the subscribe page draws for
+ * this term. Each saves on its own, like the title beside it: the picture
+ * PATCHes the key the upload hands back, the line PATCHes on blur.
+ */
+function TermCardFields({ courseId, term }: { courseId: string; term: Term }) {
+  const router = useRouter();
+  const subtitleId = useId();
+  const [draft, setDraft] = useState(term.subtitle ?? '');
+  const [pending, setPending] = useState(false);
+
+  async function save(input: { subtitle?: string | null; coverKey?: string | null }) {
+    setPending(true);
+    const result = await updateTermAction(courseId, term.id, input);
+    setPending(false);
+    if (result.ok) {
+      toast.success(copy.admin.common.saved);
+      router.refresh();
+    } else {
+      toast.error(result.message || c.actionFailed);
+      if (input.subtitle !== undefined) setDraft(term.subtitle ?? '');
+    }
+  }
+
+  return (
+    <div className="term-row__card">
+      <MediaKeyField
+        name={`termCover-${term.id}`}
+        id={`term-cover-${term.id}`}
+        label={c.cover}
+        hint={c.coverHint}
+        defaultValue={term.coverKey}
+        shape="wide"
+        onChange={(key) => void save({ coverKey: key })}
+      />
+      <div>
+        <Label htmlFor={subtitleId}>{c.subtitleLabel}</Label>
+        <Input
+          id={subtitleId}
+          value={draft}
+          maxLength={120}
+          disabled={pending}
+          placeholder={c.subtitlePlaceholder}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => {
+            const next = draft.trim();
+            if (next === (term.subtitle ?? '')) return;
+            void save({ subtitle: next === '' ? null : next });
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function TermRow({ courseId, term }: { courseId: string; term: Term }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const holders = term._count?.accessGrants ?? null;
 
   async function setOpen(nextOpen: boolean) {
@@ -219,6 +279,15 @@ function TermRow({ courseId, term }: { courseId: string; term: Term }) {
         }}
         aria-label={`${c.toggleLabel} — ${term.title}`}
       />
+      <button
+        type="button"
+        className="term-row__card-toggle"
+        aria-expanded={cardOpen}
+        onClick={() => setCardOpen(!cardOpen)}
+      >
+        {c.cardToggle}
+      </button>
+      {cardOpen ? <TermCardFields courseId={courseId} term={term} /> : null}
 
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent closeLabel={copy.admin.common.close}>
