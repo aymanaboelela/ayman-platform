@@ -1260,6 +1260,13 @@ model CourseTerm {
   /// course's `saleEndsAt`; `course_terms_sale_below_price` keeps it under
   /// `priceCents`.
   salePriceCents Int? @map("sale_price_cents")
+  /// «كارت الترم» — the one line under the term's name on the subscribe page
+  /// («الوحدات ١ – ٤ + مراجعة الترم الأول»). Written by the admin; `null`
+  /// draws the card without it.
+  subtitle   String?
+  /// «صورة الترم» — a storage key under `/media/`, like `CourseSection.coverKey`;
+  /// `null` draws the term card without a picture.
+  coverKey   String?  @map("cover_key")
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 

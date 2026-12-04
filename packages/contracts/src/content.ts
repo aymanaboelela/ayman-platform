@@ -405,10 +405,24 @@ const termWritableShape = {
   priceCents: z.number().int().min(0).nullable().default(null),
   /** «عرض» on this term — see `CourseTerm.salePriceCents`. */
   salePriceCents: z.number().int().min(0).nullable().default(null),
+  /** «كارت الترم» — the line under the term's name on the subscribe page.
+   *  Blank is stored as `null`, so clearing the field removes the line. */
+  // `.default()` stays OUTERMOST so `partialWithoutDefaults` can strip it —
+  // a transform wrapped around it would re-inject `null` into every PATCH.
+  subtitle: z
+    .string()
+    .trim()
+    .max(120)
+    .transform((value) => (value === '' ? null : value))
+    .nullable()
+    .default(null),
+  /** «صورة الترم» — a storage key, same rule as `CourseSection.coverKey`;
+   *  `null` removes the picture. */
+  coverKey: z.string().max(255).nullable().default(null),
 };
 
 export const TermCreateSchema = z.object(termWritableShape).strict();
-/** Title/price only — deliberately cannot flip `isOpen`. See
+/** Title/price/card only — deliberately cannot flip `isOpen`. See
  *  `TermSetOpenSchema`, its own endpoint and its own audit action: closing a
  *  term can bulk-revoke live grants, which is a materially different act
  *  from renaming it and earns a route of its own rather than riding on a
@@ -429,6 +443,9 @@ export const CourseTermSchema = z.object({
   /** Defaulted so a web build that lands before its API does still parses
    *  the term the older API sends back. */
   salePriceCents: z.number().int().nullable().default(null),
+  /** Defaulted for the same reason as `salePriceCents`. */
+  subtitle: z.string().nullable().default(null),
+  coverKey: z.string().nullable().default(null),
 });
 export type CourseTerm = z.infer<typeof CourseTermSchema>;
 

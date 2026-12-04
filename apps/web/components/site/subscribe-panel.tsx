@@ -36,6 +36,7 @@ import type { CourseMonth, SellablePaymentPlan } from '@ayman/contracts/months';
 import { Button } from '@ayman/ui/components/button';
 import { Input } from '@ayman/ui/components/input';
 import { cn } from '@ayman/ui/lib/cn';
+import { mediaUrl } from '@ayman/ui/branding';
 import { ApiRequestError, apiGet, apiPost } from '@/lib/api';
 import { uploadPaymentScreenshot } from '@/lib/upload-client';
 import { formatEGP } from '@/lib/price';
@@ -416,6 +417,115 @@ function PlanCard({
         <span className="bco-plan__price">{price}</span>
       )}
       {saved ? <span className="bco-plan__save">{saved}</span> : null}
+    </button>
+  );
+}
+
+/**
+ * «كارت الترم» — one term as the student weighs it: its picture, its name,
+ * the line under the name, and the ways to buy it as rows inside the card.
+ *
+ * ## Why rows inside a card, and not the old two-screen «ترم» → «أنهي ترم»
+ *
+ * The instructor's own words: the student should see, on ONE card, what the
+ * whole term costs, what a month of it costs, and what the term saves. The
+ * old grid answered «ترم ولا شهر» first and «أنهي ترم» second, so a «الترم
+ * التاني» student never saw both prices side by side. Each row is the commit
+ * — «الترم كامل» goes to payment, «بالشهر» opens that term's months.
+ *
+ * The picture is optional (`coverKey`), and so is the line under the name;
+ * a term with neither is still a complete card.
+ */
+function TermCard({
+  title,
+  subtitle,
+  coverKey,
+  children,
+}: {
+  title: string;
+  subtitle?: string | null;
+  coverKey?: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <section className="bco-term-card" aria-label={title}>
+      {coverKey ? (
+        // A raw <img>, for the reason `MediaKeyField` gives: media-origin
+        // uploads are not in next.config's `remotePatterns`.
+        <img className="bco-term-card__media" src={mediaUrl(coverKey)} alt="" loading="lazy" />
+      ) : null}
+      <div className="bco-term-card__body">
+        <div className="bco-term-card__head">
+          <h4 className="bco-term-card__title">{title}</h4>
+          {subtitle ? <p className="bco-term-card__sub">{subtitle}</p> : null}
+        </div>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * One way to buy a term — a row with an icon, a name and a hint on one side,
+ * the price on the other. `ribbon` is the «توفير …» tag that sits on the
+ * row's top edge: the row it rides is the one the card recommends, so it is
+ * also the one drawn `best` (filled icon, warm fill).
+ */
+function TermOption({
+  icon,
+  name,
+  hint,
+  priceCents,
+  wasCents = null,
+  foot,
+  ribbon = null,
+  best = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  name: string;
+  hint: string;
+  priceCents: number;
+  wasCents?: number | null;
+  foot: string;
+  ribbon?: string | null;
+  best?: boolean;
+  onClick: () => void;
+}) {
+  const price = formatCopy(copy.subscribe.priceLine, { price: formatEGP(priceCents) });
+  return (
+    <button
+      type="button"
+      className={cn('bco-term-opt', best && 'bco-term-opt--best', ribbon && 'bco-term-opt--ribbon')}
+      onClick={onClick}
+      aria-label={[name, price, ribbon].filter(Boolean).join(' — ')}
+    >
+      {ribbon ? (
+        <span className="bco-term-opt__ribbon" aria-hidden="true">
+          <Sparkles size={13} />
+          {ribbon}
+        </span>
+      ) : null}
+      <span className="bco-term-opt__icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="bco-term-opt__text" aria-hidden="true">
+        <span className="bco-term-opt__name">{name}</span>
+        <span className="bco-term-opt__hint">{hint}</span>
+      </span>
+      <span className="bco-term-opt__price" aria-hidden="true">
+        <span className="bco-term-opt__amount">
+          <b>{formatEGP(priceCents)}</b>
+          <span>{copy.subscribe.currency}</span>
+        </span>
+        {wasCents !== null && wasCents > priceCents ? (
+          <s className="bco-term-opt__was">
+            {formatCopy(copy.subscribe.priceLine, { price: formatEGP(wasCents) })}
+          </s>
+        ) : (
+          <span className="bco-term-opt__foot">{foot}</span>
+        )}
+      </span>
     </button>
   );
 }
@@ -1041,6 +1151,23 @@ export function SubscribePanel({
         ? []
         : months.filter((month) => (month.termId ?? null) === null || month.termId === monthTerm);
   /**
+   * «كارت الترم» mode — a course that sells named months GROUPED under the
+   * terms still to buy. The plan step then draws one card per term (whole
+   * term + its months as rows) instead of the «شهر / ترم / سنة» grid, and the
+   * month picker opens already on the tapped term, with no «أنهي ترم؟».
+   *
+   * Everything else — a course with rolling months, with terms but no months,
+   * with months under no term — keeps the grid on exactly its old path.
+   */
+  const termCardMode =
+    terms.length > 0 && months.some((month) => terms.some((term) => term.id === month.termId));
+  /**
+   * The year is a third card only for a student holding no term. A «الترم
+   * الأول» holder offered «سنة كاملة» would be paying for that term twice,
+   * and the review queue would be refunding it.
+   */
+  const yearOffered = yearlyPriceCents !== null && ownedTermIds.length === 0 && !coversAllTerms;
+  /**
    * What a month purchase costs — summed from the CHOSEN months' own prices
    * rather than `monthlyPriceCents × count`.
    *
@@ -1082,8 +1209,12 @@ export function SubscribePanel({
             ...(monthlyPriceCents !== null && months.length === 0
               ? [{ plan: 'monthly' as const, termId: null, monthIds: [] }]
               : []),
-            ...(terms.length === 1 ? [{ plan: 'term' as const, termId: terms[0]!.id, monthIds: [] }] : []),
-            ...(yearlyPriceCents !== null ? [{ plan: 'yearly' as const, termId: null, monthIds: [] }] : []),
+            ...(termCardMode
+              ? terms.map((term) => ({ plan: 'term' as const, termId: term.id, monthIds: [] }))
+              : terms.length === 1
+                ? [{ plan: 'term' as const, termId: terms[0]!.id, monthIds: [] }]
+                : []),
+            ...(yearOffered ? [{ plan: 'yearly' as const, termId: null, monthIds: [] }] : []),
           ]
         : step === 'chooseTerm'
           ? terms.map((term) => ({ plan: 'term' as const, termId: term.id, monthIds: [] }))
@@ -1451,6 +1582,21 @@ export function SubscribePanel({
     setMonthTerm(next);
   }
 
+  /** «بالشهر» on a term card — the month picker, opened ON that term. Picks
+   *  from another term are dropped: the picker shows one term with no tabs,
+   *  and a tick the student cannot see is a charge they cannot explain. */
+  function chooseTermMonths(nextTerm: string) {
+    setPlan('monthly');
+    setError(null);
+    dropCoupon();
+    setTermId(null);
+    setMonthTerm(nextTerm);
+    setSelectedMonthIds((current) =>
+      current.filter((id) => months.some((month) => month.id === id && month.termId === nextTerm)),
+    );
+    setStep('chooseMonths');
+  }
+
   /** Multi-select, because a student buys several months in ONE transfer —
    *  the instructor's own rule, and the reason these are toggles and not a
    *  list of «اشترك» buttons that would each want their own screenshot. */
@@ -1470,7 +1616,7 @@ export function SubscribePanel({
    */
   function stepBeforeForm(): Step {
     if (plan === 'monthly' && months.length > 0) return 'chooseMonths';
-    if (plan === 'term' && terms.length > 1) return 'chooseTerm';
+    if (plan === 'term' && terms.length > 1 && !termCardMode) return 'chooseTerm';
     return 'choose';
   }
 
@@ -1783,6 +1929,79 @@ export function SubscribePanel({
     // opens every month: the «شهر» card could only lead to a grid of padlocks.
     const monthCardCovered = coversAll && months.length > 0;
 
+    const termCards = termCardMode ? (
+      <section className="bco-card" aria-labelledby="bco-plans-title">
+        <h3 id="bco-plans-title" className="bco-heading">
+          {copy.subscribe.chooseTermCardsTitle}
+        </h3>
+        <div className="bco-term-cards">
+          {terms.map((term) => {
+            const termMonths = months.filter((month) => month.termId === term.id);
+            const buyable = termMonths.filter((month) => !ownedMonthIds.includes(month.id));
+            const quote = cardCoupon({ plan: 'term', termId: term.id, monthIds: [] });
+            const termCents = quote ? quote.finalCents : term.priceCents;
+            const wasCents = quote ? quote.originalCents : (termWasCents.get(term.id) ?? null);
+            // What the whole term saves over buying its months one by one —
+            // from the months' own prices, so a sale or a per-term month
+            // price moves it without anyone retyping a number.
+            const saved = termMonths.reduce((sum, month) => sum + month.priceCents, 0) - termCents;
+            const monthCents = buyable.length > 0 ? Math.min(...buyable.map((month) => month.priceCents)) : null;
+            return (
+              <TermCard key={term.id} title={term.title} subtitle={term.subtitle} coverKey={term.coverKey}>
+                <TermOption
+                  icon={<BookOpen className="size-5" strokeWidth={2} />}
+                  name={copy.subscribe.termCardFull}
+                  hint={copy.subscribe.termCardFullHint}
+                  priceCents={termCents}
+                  wasCents={wasCents}
+                  foot={copy.subscribe.termCardOnce}
+                  ribbon={saved > 0 ? formatCopy(copy.subscribe.termCardSave, { amount: formatEGP(saved) }) : null}
+                  best
+                  onClick={() => {
+                    setPlan('term');
+                    chooseTerm(term);
+                  }}
+                />
+                {monthCents !== null && !coversAll ? (
+                  <TermOption
+                    icon={<CalendarClock className="size-5" strokeWidth={2} />}
+                    name={copy.subscribe.termCardMonthly}
+                    hint={copy.subscribe.termCardMonthlyHint}
+                    priceCents={monthCents}
+                    foot={copy.subscribe.termCardPerMonth}
+                    onClick={() => chooseTermMonths(term.id)}
+                  />
+                ) : null}
+              </TermCard>
+            );
+          })}
+          {yearOffered ? (
+            (() => {
+              const quote = cardCoupon({ plan: 'yearly', termId: null, monthIds: [] });
+              const yearCents = quote ? quote.finalCents : yearlyPriceCents;
+              const wasCents = quote ? quote.originalCents : yearlyWasCents;
+              const saved = terms.length > 1 ? terms.reduce((sum, term) => sum + term.priceCents, 0) - yearCents : 0;
+              return (
+                <TermCard title={copy.subscribe.planYearlyLabel}>
+                  <TermOption
+                    icon={<CalendarRange className="size-5" strokeWidth={2} />}
+                    name={copy.subscribe.yearCardBoth}
+                    hint={copy.subscribe.yearCardHint}
+                    priceCents={yearCents}
+                    wasCents={wasCents}
+                    foot={copy.subscribe.termCardOnce}
+                    ribbon={saved > 0 ? formatCopy(copy.subscribe.termCardSave, { amount: formatEGP(saved) }) : null}
+                    best
+                    onClick={() => choosePlan('yearly')}
+                  />
+                </TermCard>
+              );
+            })()
+          ) : null}
+        </div>
+      </section>
+    ) : null;
+
     return frame(
       1,
       <div className="bco-stack">
@@ -1804,6 +2023,7 @@ export function SubscribePanel({
           </p>
         ) : null}
         {couponBanner()}
+        {termCards ?? (
         <section className="bco-card" aria-labelledby="bco-plans-title">
           <h3 id="bco-plans-title" className="bco-heading">
             {copy.subscribe.choosePlan}
@@ -1851,7 +2071,7 @@ export function SubscribePanel({
                 onClick={() => choosePlan('term')}
               />
             ) : null}
-            {yearlyPriceCents !== null ? (
+            {yearOffered ? (
               <PlanCard
                 icon={<CalendarRange className="size-6" strokeWidth={2} />}
                 name={copy.subscribe.planYearlyLabel}
@@ -1863,6 +2083,7 @@ export function SubscribePanel({
             ) : null}
           </div>
         </section>
+        )}
       </div>,
       onCancel ? <CheckoutFooter secondary={closeButton(copy.subscribe.back)} /> : undefined,
     );
@@ -1870,6 +2091,12 @@ export function SubscribePanel({
 
   if (step === 'chooseMonths') {
     const nothingChosen = selectedMonthIds.length === 0;
+    // Opened from a term card: the term is already answered, so the picker
+    // names it in the heading and drops the «الشهور دي من أنهي ترم؟» tabs.
+    const cardTerm =
+      termCardMode && monthTerm !== null
+        ? ((livePlans ? livePlans.terms : cachedTerms).find((term) => term.id === monthTerm) ?? null)
+        : null;
     // The server's figure for exactly the months ticked — `null` while it is
     // being asked, and after a refusal, so the plain total stands until then.
     const monthsQuote = nothingChosen
@@ -1880,7 +2107,9 @@ export function SubscribePanel({
       1,
       <section className="bco-card" aria-labelledby="bco-months-title">
         <h3 id="bco-months-title" className="bco-heading">
-          {copy.subscribe.chooseMonthsTitle}
+          {cardTerm
+            ? formatCopy(copy.subscribe.chooseTermMonthsTitle, { term: cardTerm.title })
+            : copy.subscribe.chooseMonthsTitle}
         </h3>
         {/* Says the thing that is actually new. A student who subscribed last
             year reads «شهر» as thirty days, and every screen after this one
@@ -1891,7 +2120,7 @@ export function SubscribePanel({
         {/* `.pay-choice__grid` for the cards' selected state (see `MonthCard`),
             re-flowed by `.bco-months` so a month title — a phrase, not a word —
             gets the width it needs. */}
-        {monthTermChoices.length > 0 ? (
+        {monthTermChoices.length > 0 && !cardTerm ? (
           <div className="bco-month-terms" role="group" aria-label={copy.subscribe.chooseMonthTerm}>
             <p className="bco-month-terms__q">{copy.subscribe.chooseMonthTerm}</p>
             <p className="bco-month-terms__hint">{copy.subscribe.chooseMonthTermMix}</p>
@@ -2136,9 +2365,6 @@ export function SubscribePanel({
           icon={<Wallet size={22} />}
           label={copy.subscribe.payAmountLabel}
           value={formatCopy(copy.subscribe.priceLine, { price: formatEGP(payableCents) })}
-          digits={String(Math.round(payableCents / 100))}
-          copyLabel={copy.subscribe.copyAmount}
-          copiedLabel={copy.subscribe.copied}
         />
       ) : null}
 

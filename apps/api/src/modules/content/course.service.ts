@@ -1074,6 +1074,8 @@ export class CourseService {
             isOpen: true,
             priceCents: true,
             salePriceCents: true,
+            subtitle: true,
+            coverKey: true,
             // Live term grants — exactly the rows `TermService.setOpen` would
             // revoke. The close confirmation names this number BEFORE the
             // press, instead of the toast reporting it after the access is

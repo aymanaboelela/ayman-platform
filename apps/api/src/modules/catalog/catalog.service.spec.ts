@@ -233,7 +233,7 @@ describe('CatalogService', () => {
       });
 
       const detail = await service.findBySlug(publishedSlug);
-      expect(detail.terms).toEqual([{ id: expect.any(String), title: 'الترم الأول', priceCents: 45000, salePriceCents: null }]);
+      expect(detail.terms).toEqual([{ id: expect.any(String), title: 'الترم الأول', priceCents: 45000, salePriceCents: null, subtitle: null, coverKey: null }]);
     });
 
     it('names a term that has not opened yet — and only one that comes AFTER a term on sale', async () => {

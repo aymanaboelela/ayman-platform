@@ -2234,6 +2234,17 @@ export const copy = {
      * broke".
      */
     emptyForStream: 'مفيش كورسات للاختيار ده',
+    /**
+     * The year chip at the top of every course card (`course-card.tsx`). Two
+     * names per year because a parent says «أولى ثانوي» and the course title
+     * says «أولى بكالوريا» — the chip carries both so neither has to translate.
+     * A stack with `TENANT_GRADES` shows its own grade label instead.
+     */
+    yearChip: {
+      1: { main: 'أولى ثانوي', alt: 'أولى بكالوريا' },
+      2: { main: 'تانية ثانوي', alt: 'تانية بكالوريا' },
+      3: { main: 'تالتة ثانوي', alt: 'تالتة بكالوريا' },
+    },
     lessonCount: 'محاضرة',
     duration: 'المدة',
     minutes: 'دقيقة',
@@ -2985,6 +2996,34 @@ export const copy = {
     /** The discount row in the payment summary. */
     saleSummary: 'خصم العرض',
     chooseTermTitle: 'الترمات المتاحة',
+
+    // ── «كارت الترم» — a course whose months sit under its terms ─────────
+    /**
+     * The plan step draws one card per term still to buy: the whole term and
+     * its months as rows, so the student sees both prices and what the term
+     * saves on one card (the instructor's ask). See `TermCard` in
+     * `subscribe-panel.tsx`. Masdar and nouns only — no imperative, no
+     * gendered address (CLAUDE.md §7).
+     */
+    chooseTermCardsTitle: 'اختيار الترم',
+    termCardFull: 'الترم كامل',
+    termCardFullHint: 'كل شهور الترم مرة واحدة',
+    termCardMonthly: 'بالشهر',
+    termCardMonthlyHint: 'شهر واحد أو أكتر',
+    /** Under the price of a one-off purchase (the whole term, the year). */
+    termCardOnce: 'مرة واحدة',
+    /** Under the price of the month row. */
+    termCardPerMonth: 'للشهر',
+    /** The ribbon on the whole-term row — `{amount}` is the term's months
+     *  summed minus the term's price. Not drawn when that is zero or less. */
+    termCardSave: 'توفير {amount} جنيه',
+    /** The year card's one row — both terms in one transfer. */
+    yearCardBoth: 'الترمين',
+    yearCardHint: 'كل الشهور',
+    /** The currency word beside a big price figure. */
+    currency: 'جنيه',
+    /** The month picker opened from a term card — `{term}` is its name. */
+    chooseTermMonthsTitle: '{term} — الشهر الكام؟',
 
     // ── «شهر» when the course sells by curriculum month ──────────────────
     /**
@@ -4541,6 +4580,12 @@ export const copy = {
        *  «٠ محاضرة» بتتقرا كرقم مانزلش. */
       lessons: '{count} محاضرة',
       lessonsEmpty: 'محاضراته بتتجهّز',
+      /** كورس متقسّم ترمين: الشهور بتتجمّع تحت اسم الترم بتاعها، وكل ترم
+       *  ليه إجمالي وزرار. ده اسم المجموعة لشهر مش تحت أي ترم. */
+      noTerm: 'شهور تانية',
+      /** `{count}` — عدد الشهور المفتوحة في الترم ده. */
+      termCount: '{count} شهور',
+      termCountOne: 'شهر واحد',
       total: 'الإجمالي {price}',
       ctaOne: 'الاشتراك في الشهر ده',
       ctaMany: 'الاشتراك في الشهور دي',

@@ -8,6 +8,8 @@ import { CourseCover } from '@/components/site/course-cover';
 import { ElectricCard } from '@/components/site/electric-card';
 import { EmphasisBadge } from '@/components/emphasis-badge';
 import { StreamBadge } from '@/components/stream-badge';
+import { gradeOf } from '@ayman/contracts/grades';
+import { TENANT_GRADES } from '@/lib/tenant-grades';
 
 const c = copy.landing;
 
@@ -15,6 +17,25 @@ const c = copy.landing;
 /** Matches `.course-card`'s `--r-lg` in pixels — see `ElectricCard`. */
 const CARD_RADIUS = 12;
 const CARD_BORDER = '#D25C10';
+
+/**
+ * «أولى ثانوي · أولى بكالوريا» — the year, as the first thing in the card body.
+ * It used to be only inside the title («— أولى بكالوريا (عام)»), at the END of
+ * a long line, so a parent scanning the grid could not tell a year-1 card from
+ * a year-2 one without reading every title. A stack with its own grades
+ * (`TENANT_GRADES`) shows that grade's label, never the baccalaureate wording.
+ */
+function YearChip({ systemSlug, year }: { systemSlug: string; year: number }) {
+  const grade = gradeOf(TENANT_GRADES, systemSlug, year);
+  const names = copy.catalog.yearChip[year as 1 | 2 | 3] ?? copy.catalog.yearChip[3];
+  return (
+    <span className="course-card__year">
+      <GraduationCap size={16} aria-hidden="true" />
+      <b>{grade ? grade.labelAr : names.main}</b>
+      {grade ? null : <span className="course-card__year-alt">{names.alt}</span>}
+    </span>
+  );
+}
 
 export function formatDuration(totalSeconds: number): string {
   const hours = Math.floor(totalSeconds / 3600);
@@ -149,6 +170,7 @@ export function CourseCard({
       </div>
 
       <div className="course-card__body">
+        <YearChip systemSlug={course.systemSlug} year={course.year} />
         <div className="course-card__head">
           <h3 className="course-card__title">
             <Link href={href}>{course.title}</Link>

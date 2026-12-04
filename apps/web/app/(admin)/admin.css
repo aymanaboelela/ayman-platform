@@ -1030,6 +1030,24 @@ div.unit[data-open] > .unit__head:hover {
   color: var(--n-11);
 }
 
+/* «شكل الكارت في صفحة الاشتراك» — a text link on its own line under the row,
+   so the row stays one line of name + state + switch until it is asked for. */
+.term-row__card-toggle {
+  flex-basis: 100%;
+  text-align: start;
+  font-size: var(--fs-text-sm);
+  color: var(--n-11);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.term-row__card {
+  flex-basis: 100%;
+  display: grid;
+  gap: var(--s-12);
+  padding-block: var(--s-8);
+}
+
 /* ---------------------------------------------------------------------------
    .admin-empty — الحالة الفاضية في اللوحة.
 

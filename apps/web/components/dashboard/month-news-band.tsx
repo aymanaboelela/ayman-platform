@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CalendarPlus, Clock, PlayCircle, Sparkles } from 'lucide-react';
+import { CalendarPlus, CalendarRange, Clock, PlayCircle, Sparkles } from 'lucide-react';
 import { copy } from '@ayman/contracts/copy';
 import { formatCopy } from '@ayman/contracts/format';
 import type { DashboardMonthOffer } from '@ayman/contracts/progress';
@@ -103,52 +103,122 @@ function MonthNewsRow({
   quiet: boolean;
   showLapsed: boolean;
 }) {
-  const total = offer.months.reduce((sum, month) => sum + month.priceCents, 0);
-  const href = `/courses/${encodeURIComponent(offer.courseSlug)}/subscribe?month=${offer.months
-    .map((month) => encodeURIComponent(month.id))
-    .join(',')}`;
-  const many = offer.months.length > 1;
+  const groups = termGroups(offer.months);
+  const course = (
+    <span className="month-news__course">
+      {formatCopy(c.course, { course: offer.courseTitle })}
+      {showLapsed ? <span className="month-news__lapsed">{c.lapsedChip}</span> : null}
+    </span>
+  );
+
+  /*
+   * كورس متقسّم ترمين: كل ترم بلوك لوحده، بشهوره وإجماليه وزراره. قبل كده
+   * كانت السبع شهور في صف واحد بإجمالي واحد (١٢٠٠) — رقم مالوش معنى لحد
+   * عايز شهر من الترم التاني، وزرار بيحطّ شهور الترمين في شيك أوت واحد. وكل
+   * زرار بيبعت شهور ترمه بس، فصفحة الاشتراك بتفتح على الترم ده من غير تابات
+   * (`termCardMode` في `subscribe-panel.tsx`).
+   */
+  if (groups.length > 1) {
+    return (
+      <li className="month-news__row month-news__row--terms">
+        {course}
+        <div className="month-news__terms">
+          {groups.map((group) => (
+            <section key={group.key} className="month-news__term" aria-label={group.title ?? c.noTerm}>
+              <header className="month-news__term-head">
+                <span className="month-news__term-name">
+                  <CalendarRange className="size-4" aria-hidden="true" />
+                  {group.title ?? c.noTerm}
+                </span>
+                <span className="month-news__term-count">
+                  {group.months.length === 1
+                    ? c.termCountOne
+                    : formatCopy(c.termCount, { count: group.months.length })}
+                </span>
+              </header>
+              <MonthChips months={group.months} />
+              <MonthAction offer={offer} months={group.months} quiet={quiet} />
+            </section>
+          ))}
+        </div>
+      </li>
+    );
+  }
 
   return (
     <li className="month-news__row">
       <div className="month-news__what">
-        <span className="month-news__course">
-          {formatCopy(c.course, { course: offer.courseTitle })}
-          {showLapsed ? <span className="month-news__lapsed">{c.lapsedChip}</span> : null}
-        </span>
-        <span className="month-news__months">
-          {offer.months.map((month) => (
-            <span key={month.id} className="month-news__month">
-              <span className="month-news__month-name">{month.title}</span>
-              <span className="month-news__month-meta">
-                <PlayCircle className="size-3.5" aria-hidden="true" />
-                {month.lessonCount > 0
-                  ? formatCopy(c.lessons, { count: month.lessonCount })
-                  : c.lessonsEmpty}
-              </span>
-            </span>
-          ))}
-        </span>
+        {course}
+        <MonthChips months={offer.months} />
       </div>
-
-      {offer.pending ? (
-        /* طلب على الكورس ده مستنّي في المراجعة، والشيك أوت بيرفض التاني — فالصف
-           بيقول الحالة بدل زرار آخره «قيد المراجعة». نفس اللي `MonthOfferCard`
-           بيعمله بالحرف. */
-        <p className="month-news__pending">
-          <Clock className="size-4 shrink-0" aria-hidden="true" />
-          {c.pending}
-        </p>
-      ) : (
-        <div className="month-news__act">
-          <span className="month-news__total">{formatCopy(c.total, { price: formatEGP(total) })}</span>
-          <Link href={href} className="month-news__cta" data-quiet={quiet ? '' : undefined}>
-            <CalendarPlus className="size-[18px]" aria-hidden="true" />
-            {many ? c.ctaMany : c.ctaOne}
-          </Link>
-        </div>
-      )}
+      <MonthAction offer={offer} months={offer.months} quiet={quiet} />
     </li>
+  );
+}
+
+type OfferMonth = DashboardMonthOffer['months'][number];
+
+/** الشهور بالترتيب اللي جت بيه (`monthIndex`)، متجمّعة تحت الترم — أول ظهور
+ *  للترم هو مكانه، فالترم الأول فوق التاني من غير ترتيب تاني. */
+function termGroups(months: readonly OfferMonth[]) {
+  const groups: { key: string; title: string | null; months: OfferMonth[] }[] = [];
+  for (const month of months) {
+    const key = month.termId ?? '';
+    const group = groups.find((entry) => entry.key === key);
+    if (group) group.months.push(month);
+    else groups.push({ key, title: month.termId ? (month.termTitle ?? null) : null, months: [month] });
+  }
+  return groups;
+}
+
+function MonthChips({ months }: { months: readonly OfferMonth[] }) {
+  return (
+    <span className="month-news__months">
+      {months.map((month) => (
+        <span key={month.id} className="month-news__month">
+          <span className="month-news__month-name">{month.title}</span>
+          <span className="month-news__month-meta">
+            <PlayCircle className="size-3.5" aria-hidden="true" />
+            {month.lessonCount > 0 ? formatCopy(c.lessons, { count: month.lessonCount }) : c.lessonsEmpty}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function MonthAction({
+  offer,
+  months,
+  quiet,
+}: {
+  offer: DashboardMonthOffer;
+  months: readonly OfferMonth[];
+  quiet: boolean;
+}) {
+  if (offer.pending) {
+    /* طلب على الكورس ده مستنّي في المراجعة، والشيك أوت بيرفض التاني — فالصف
+       بيقول الحالة بدل زرار آخره «قيد المراجعة». نفس اللي `MonthOfferCard`
+       بيعمله بالحرف. */
+    return (
+      <p className="month-news__pending">
+        <Clock className="size-4 shrink-0" aria-hidden="true" />
+        {c.pending}
+      </p>
+    );
+  }
+  const total = months.reduce((sum, month) => sum + month.priceCents, 0);
+  const href = `/courses/${encodeURIComponent(offer.courseSlug)}/subscribe?month=${months
+    .map((month) => encodeURIComponent(month.id))
+    .join(',')}`;
+  return (
+    <div className="month-news__act">
+      <span className="month-news__total">{formatCopy(c.total, { price: formatEGP(total) })}</span>
+      <Link href={href} className="month-news__cta" data-quiet={quiet ? '' : undefined}>
+        <CalendarPlus className="size-[18px]" aria-hidden="true" />
+        {months.length > 1 ? c.ctaMany : c.ctaOne}
+      </Link>
+    </div>
   );
 }
 

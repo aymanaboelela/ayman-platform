@@ -49,10 +49,12 @@ const ASPECT: Record<MediaKeyShape, number> = {
   book: 3 / 4,
   /** «البانرات الترويجية» — the dashboard strip draws every banner at 3:1. */
   banner: 3,
+  /** «صورة الترم» — the subscribe page's term card draws its picture at 2:1. */
+  wide: 2,
 };
 
 /** How a picked picture will be shown — which is what it is cropped to. */
-export type MediaKeyShape = 'cover' | 'round' | 'book' | 'banner';
+export type MediaKeyShape = 'cover' | 'round' | 'book' | 'banner' | 'wide';
 
 /** The closed set of upload failures, in Arabic an instructor can act on. */
 function uploadReason(reason: UploadFailure): string {
@@ -248,6 +250,7 @@ export function MediaKeyField({
             shape === 'round' && 'media-key__preview--round',
             shape === 'book' && 'media-key__preview--book',
             shape === 'banner' && 'media-key__preview--banner',
+            shape === 'wide' && 'media-key__preview--wide',
           )}
         >
           {storageKey ? (
@@ -284,7 +287,7 @@ export function MediaKeyField({
             <DesignPicker
               /* A banner is drawn by the designer at the size it is shown, so
                  it is published as drawn — the studio has no 3:1 frame. */
-              shape={shape === 'banner' ? 'original' : shape}
+              shape={shape === 'banner' || shape === 'wide' ? 'original' : shape}
               disabled={pending}
               onPicked={(asset) => {
                 setReason(null);
