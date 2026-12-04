@@ -160,7 +160,13 @@ async function generateAppleClientSecret(
 // to be set in one major dev browser, the prefix (and the `secure`
 // attribute) is applied in production only — development gets a plain,
 // still-httpOnly/SameSite=Lax cookie without a scheme requirement.
-const SESSION_SECONDS = 60 * 60 * 24 * 90;
+// 400 days: the longest Max-Age Chrome will store (it clamps anything longer
+// to 400 days), and the owner's call on 2026-12-05 — «مش عاوز التوكن يطلع
+// خالص». With the proxy re-issuing the cookie on every confirmed visit
+// (`refreshSessionCookie` in `apps/web/proxy.ts`), a student is signed out only
+// after 400 days without opening the site. Must equal
+// `SESSION_COOKIE_MAX_AGE` there.
+const SESSION_SECONDS = 60 * 60 * 24 * 400;
 
 export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
@@ -211,7 +217,7 @@ export const auth = betterAuth({
   // ── Session lifetime ───────────────────────────────────────────────────
   // Better Auth's default is 7 days, which this file previously accepted by
   // saying nothing — so a student away for a week signed in again, every week.
-  // 90 days, rolling: `updateAge` extends a session that gets used, so anyone
+  // 400 days (was 90 until 2026-12-05), rolling: `updateAge` extends a session that gets used, so anyone
   // who opens the platform at least once a term signs in exactly once
   // (`2026-08-03-login-gated-content-design.md` §7). `expiresIn` drives both
   // the session row's expiry and the cookie's Max-Age.
