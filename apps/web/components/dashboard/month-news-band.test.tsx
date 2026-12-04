@@ -66,6 +66,31 @@ describe('MonthNewsBand', () => {
     expect(screen.getByText(/27/)).toBeTruthy();
   });
 
+  it('splits a two-term course into one block per term, each with its own total and link', () => {
+    const T1 = { termId: 't1', termTitle: 'الترم الأول' };
+    const T2 = { termId: 't2', termTitle: 'الترم التاني + المراجعات النهائية' };
+    const FIVE = { id: '5b1e2c7a-0000-4000-8000-000000000005', title: 'الشهر الخامس', lessonCount: 0, priceCents: 18000 };
+    const SIX = { id: '5b1e2c7a-0000-4000-8000-000000000006', title: 'الشهر السادس', lessonCount: 0, priceCents: 18000 };
+    render(
+      <MonthNewsBand
+        offers={[offer({ months: [{ ...TWO, ...T1 }, { ...FIVE, ...T2 }, { ...SIX, ...T2 }] })]}
+      />,
+    );
+
+    expect(screen.getByRole('region', { name: 'الترم الأول' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: T2.termTitle })).toBeTruthy();
+    expect(screen.getByRole('link', { name: c.ctaOne })).toHaveAttribute(
+      'href',
+      `/courses/programming-y2/subscribe?month=${TWO.id}`,
+    );
+    // شهور الترم التاني بس — مش التلاتة في شيك أوت واحد.
+    expect(screen.getByRole('link', { name: c.ctaMany })).toHaveAttribute(
+      'href',
+      `/courses/programming-y2/subscribe?month=${FIVE.id},${SIX.id}`,
+    );
+    expect(screen.getByText(/360/)).toBeTruthy();
+  });
+
   it('gives each course its own row when two of them opened a month', () => {
     render(
       <MonthNewsBand

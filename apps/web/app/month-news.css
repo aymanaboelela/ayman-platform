@@ -246,3 +246,76 @@
   font-size: var(--fs-text-sm);
   color: var(--n-11);
 }
+
+/* ── كورس متقسّم ترمين ──────────────────────────────────────────────────────
+   `month-news-band.tsx` بيرسم كل ترم بلوك لوحده جوّه الصف: اسم الترم وعدد
+   شهوره فوق، الشهور، وإجمالي وزرار الترم ده تحت. الصف نفسه بيبقى عمود واحد
+   على كل المقاسات — البلوكات هي اللي بتتقسم جنب بعض على الشاشة الواسعة. */
+.month-news__row--terms {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.month-news__terms {
+  display: grid;
+  gap: var(--s-12);
+}
+
+@media (min-width: 48rem) {
+  .month-news__terms {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  }
+}
+
+/* حدّ البداية بالأمبر هو اللي بيفصل الترمين بالعين من غير ما يبقى كارت جوّه
+   كارت جوّه كارت: الأرضية نفس `--e-tint` بتاعة الشريط كله. */
+.month-news__term {
+  display: grid;
+  align-content: start;
+  gap: var(--s-12);
+  padding: var(--s-12);
+  border-radius: var(--r-md);
+  border: 1px solid var(--e-tint-line);
+  border-inline-start: 3px solid var(--a-9);
+  background: var(--e-tint);
+}
+
+.month-news__term-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-8);
+}
+
+.month-news__term-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+  font-size: var(--fs-text-base);
+  font-weight: var(--fw-bold);
+  color: var(--n-12);
+}
+
+.month-news__term-name svg {
+  color: var(--a-11);
+}
+
+.month-news__term-count {
+  padding: var(--s-2) var(--s-8);
+  border-radius: var(--r-full);
+  background: var(--n-1);
+  font-size: var(--fs-text-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--n-11);
+}
+
+/* الشهور جوّه بلوك الترم على `--n-1`: البلوك نفسه على `--e-tint`، فالشيب
+   بنفس اللون كانت هتختفي فيه. */
+.month-news__term .month-news__month {
+  background: var(--n-1);
+}
+
+/* الزرار بياخد عرض البلوك كله: هدف لمس كبير، والإجمالي فوقه سطر لوحده. */
+.month-news__term .month-news__act {
+  justify-content: space-between;
+}

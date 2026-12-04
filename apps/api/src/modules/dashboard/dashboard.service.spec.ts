@@ -647,7 +647,9 @@ describe('DashboardService', () => {
           courseId,
           courseSlug,
           courseTitle: 'كورس البرمجة',
-          months: [{ id: monthTwoId, title: 'شهر ٢', lessonCount: 0, priceCents: 15000 }],
+          months: [
+            { id: monthTwoId, title: 'شهر ٢', lessonCount: 0, priceCents: 15000, termId: null, termTitle: null },
+          ],
           pending: false,
           lapsed: false,
         },

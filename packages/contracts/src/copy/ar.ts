@@ -2234,6 +2234,17 @@ export const copy = {
      * broke".
      */
     emptyForStream: 'مفيش كورسات للاختيار ده',
+    /**
+     * The year chip at the top of every course card (`course-card.tsx`). Two
+     * names per year because a parent says «أولى ثانوي» and the course title
+     * says «أولى بكالوريا» — the chip carries both so neither has to translate.
+     * A stack with `TENANT_GRADES` shows its own grade label instead.
+     */
+    yearChip: {
+      1: { main: 'أولى ثانوي', alt: 'أولى بكالوريا' },
+      2: { main: 'تانية ثانوي', alt: 'تانية بكالوريا' },
+      3: { main: 'تالتة ثانوي', alt: 'تالتة بكالوريا' },
+    },
     lessonCount: 'محاضرة',
     duration: 'المدة',
     minutes: 'دقيقة',
@@ -4569,6 +4580,12 @@ export const copy = {
        *  «٠ محاضرة» بتتقرا كرقم مانزلش. */
       lessons: '{count} محاضرة',
       lessonsEmpty: 'محاضراته بتتجهّز',
+      /** كورس متقسّم ترمين: الشهور بتتجمّع تحت اسم الترم بتاعها، وكل ترم
+       *  ليه إجمالي وزرار. ده اسم المجموعة لشهر مش تحت أي ترم. */
+      noTerm: 'شهور تانية',
+      /** `{count}` — عدد الشهور المفتوحة في الترم ده. */
+      termCount: '{count} شهور',
+      termCountOne: 'شهر واحد',
       total: 'الإجمالي {price}',
       ctaOne: 'الاشتراك في الشهر ده',
       ctaMany: 'الاشتراك في الشهور دي',

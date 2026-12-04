@@ -839,6 +839,15 @@ export const DashboardMonthOfferSchema = z.object({
         title: z.string(),
         lessonCount: z.number().int().min(0),
         priceCents: z.number().int().min(0),
+        /**
+         * The term this month is sold under («الترم التاني + المراجعات
+         * النهائية»), so the band can group a split course's months by term
+         * instead of one row of seven chips and one 1,200 total. `null` for a
+         * month under no term. Optional so a web build newer than the API
+         * parses during a deploy.
+         */
+        termId: z.string().nullish(),
+        termTitle: z.string().nullish(),
       }),
     )
     .min(1),

@@ -709,6 +709,8 @@ export class DashboardService {
           courseId: true,
           title: true,
           priceCents: true,
+          // The band groups a split course's months under their term.
+          term: { select: { id: true, title: true } },
           _count: {
             select: { lessons: { where: { lesson: { isPublished: true, kind: { not: 'quiz' } } } } },
           },
@@ -738,6 +740,8 @@ export class DashboardService {
           // سعر الشهر بذاته لو المدرّس حطّه، وإلا سعر الكورس الشهري — نفس
           // الترتيب اللي `PlayerService.monthOffer` بيتبعه.
           priceCents: month.priceCents ?? (course.monthlyPriceCents as number),
+          termId: month.term?.id ?? null,
+          termTitle: month.term?.title ?? null,
         }));
       if (months.length === 0) continue;
       offers.push({
