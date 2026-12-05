@@ -80,7 +80,9 @@ export function CourseCard({
   /* A split course is bought by the term: the monthly price badge quoted a
      plan the subscribe page no longer leads with, so the card shows the two
      terms instead and its button goes straight to the term cards. */
-  const byTerms = !offer && (course.termCount ?? 0) >= 2;
+  /* His stack only (`IS_AYMAN`): other teachers keep the price badge and
+     «دخول الكورس» exactly as before. */
+  const byTerms = IS_AYMAN && !offer && (course.termCount ?? 0) >= 2;
   const t = copy.course.termsStrip;
 
   const card = (
@@ -176,7 +178,7 @@ export function CourseCard({
       </div>
 
       <div className="course-card__body">
-        <YearChip systemSlug={course.systemSlug} year={course.year} />
+        {IS_AYMAN ? <YearChip systemSlug={course.systemSlug} year={course.year} /> : null}
         <div className="course-card__head">
           <h3 className="course-card__title">
             <Link href={href}>{course.title}</Link>
@@ -210,24 +212,18 @@ export function CourseCard({
               <span className="course-card__plan-mark">٢</span>
               {t.two}
             </li>
-            {/* His courses only: the reviews are what HIS terms contain, and a
-                card is no place to promise another teacher's content. */}
-            {IS_AYMAN ? (
-              <>
-                <li className="course-card__plan course-card__plan--review">
-                  <span className="course-card__plan-mark">
-                    <RotateCcw aria-hidden="true" />
-                  </span>
-                  {t.review}
-                </li>
-                <li className="course-card__plan course-card__plan--review">
-                  <span className="course-card__plan-mark">
-                    <RotateCcw aria-hidden="true" />
-                  </span>
-                  {t.finals}
-                </li>
-              </>
-            ) : null}
+            <li className="course-card__plan course-card__plan--review">
+              <span className="course-card__plan-mark">
+                <RotateCcw aria-hidden="true" />
+              </span>
+              {t.review}
+            </li>
+            <li className="course-card__plan course-card__plan--review">
+              <span className="course-card__plan-mark">
+                <RotateCcw aria-hidden="true" />
+              </span>
+              {t.finals}
+            </li>
           </ul>
         ) : null}
 

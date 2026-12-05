@@ -1871,6 +1871,19 @@
   color: var(--a-11);
 }
 
+/* A featured month's own picture in place of the icon — wider than the
+   square so a 2:1 cover still reads. */
+.bco-term-opt__icon:has(.bco-term-opt__thumb) {
+  inline-size: 4.5rem;
+  overflow: hidden;
+}
+
+.bco-term-opt__thumb {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
 .bco-term-opt--best .bco-term-opt__icon {
   background: var(--a-9);
   color: var(--on-accent-ink);
