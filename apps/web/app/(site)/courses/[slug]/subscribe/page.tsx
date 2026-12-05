@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { BackLink } from '@/components/site/back-link';
+import { IS_AYMAN } from '@/lib/tenant';
 import { notFound } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { copy } from '@ayman/contracts';
@@ -63,13 +65,22 @@ export default async function CourseSubscribePage({ params }: { params: Promise<
     <main className="course-hero">
       <div className="site-shell">
         <nav aria-label={copy.course.breadcrumbCatalog}>
-          <Link
-            href={`/courses/${encodeURIComponent(course.slug)}`}
-            className="course-hero__back"
-          >
-            <ArrowRight size={16} aria-hidden="true" />
-            {course.title}
-          </Link>
+          {/* His stack: back to wherever the visitor came from. Everyone
+              else keeps the fixed link to the course page. */}
+          {IS_AYMAN ? (
+            <BackLink href={`/courses/${encodeURIComponent(course.slug)}`} className="course-hero__back">
+              <ArrowRight size={16} aria-hidden="true" />
+              {copy.course.back}
+            </BackLink>
+          ) : (
+            <Link
+              href={`/courses/${encodeURIComponent(course.slug)}`}
+              className="course-hero__back"
+            >
+              <ArrowRight size={16} aria-hidden="true" />
+              {course.title}
+            </Link>
+          )}
         </nav>
         <h1 className="course-hero__title">{copy.subscribe.title}</h1>
 

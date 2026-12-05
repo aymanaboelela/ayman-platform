@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { IS_AYMAN } from '@/lib/tenant';
 import {
   ArrowLeft,
   BookOpen,
@@ -1168,6 +1169,8 @@ export function SubscribePanel({
    * with months under no term — keeps the grid on exactly its old path.
    */
   const termCardMode =
+    // His stack only — every other teacher keeps the tabbed term grid.
+    IS_AYMAN &&
     terms.length > 0 && months.some((month) => terms.some((term) => term.id === month.termId));
   /**
    * The year is a third card only for a student holding no term. A «الترم
@@ -1605,6 +1608,18 @@ export function SubscribePanel({
     setStep('chooseMonths');
   }
 
+  /** A featured month («مراجعة الترم الأول») on its term card: the picker,
+   *  on that term, with only that month ticked — one tap from «ادفع». */
+  function chooseFeaturedMonth(monthId: string, nextTerm: string) {
+    setPlan('monthly');
+    setError(null);
+    dropCoupon();
+    setTermId(null);
+    setMonthTerm(nextTerm);
+    setSelectedMonthIds([monthId]);
+    setStep('chooseMonths');
+  }
+
   /** Multi-select, because a student buys several months in ONE transfer —
    *  the instructor's own rule, and the reason these are toggles and not a
    *  list of «اشترك» buttons that would each want their own screenshot. */
@@ -1980,6 +1995,24 @@ export function SubscribePanel({
                     onClick={() => chooseTermMonths(term.id)}
                   />
                 ) : null}
+                {/* «مراجعة الترم الأول» — a month with its own picture is sold
+                    on its own, the same row the course page shows. It opens
+                    the month picker with just that month ticked. */}
+                {coversAll
+                  ? null
+                  : buyable
+                      .filter((month) => month.coverKey)
+                      .map((month) => (
+                        <TermOption
+                          key={month.id}
+                          icon={<img className="bco-term-opt__thumb" src={mediaUrl(month.coverKey!)} alt="" loading="lazy" />}
+                          name={month.title}
+                          hint={copy.course.termPicker.monthAlone}
+                          priceCents={month.priceCents}
+                          foot={copy.subscribe.termCardOnce}
+                          onClick={() => chooseFeaturedMonth(month.id, term.id)}
+                        />
+                      ))}
               </TermCard>
             );
           })}

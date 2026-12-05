@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { CalendarPlus, CalendarRange, Clock, PlayCircle, Sparkles } from 'lucide-react';
 import { copy } from '@ayman/contracts/copy';
+import { IS_AYMAN } from '@/lib/tenant';
 import { formatCopy } from '@ayman/contracts/format';
 import type { DashboardMonthOffer } from '@ayman/contracts/progress';
 import { formatEGP } from '@/lib/price';
@@ -118,7 +119,7 @@ function MonthNewsRow({
    * زرار بيبعت شهور ترمه بس، فصفحة الاشتراك بتفتح على الترم ده من غير تابات
    * (`termCardMode` في `subscribe-panel.tsx`).
    */
-  if (groups.length > 1) {
+  if (IS_AYMAN && groups.length > 1) {
     return (
       <li className="month-news__row month-news__row--terms">
         {course}

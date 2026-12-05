@@ -2780,6 +2780,10 @@ export const copy = {
       hint: 'ترم لوحده أو الاتنين',
       one: 'الترم الأول',
       two: 'الترم التاني',
+      /** The two reviews every split course of his sells — under the terms,
+       *  dashed, so they read as part of the year and not as a third term. */
+      review: 'مراجعة الترم الأول',
+      finals: 'مراجعات نهائية للسنة',
       cta: 'الاشتراك في الكورس',
     },
     /** The same row when the course sells by curriculum month and every month

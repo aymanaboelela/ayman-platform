@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
+import { IS_AYMAN } from '@/lib/tenant';
 import { notFound } from 'next/navigation';
 import {
   ArrowRight,
@@ -221,7 +222,7 @@ export default async function CourseDetailPage({ params }: { params: Promise<Par
    * course keeps the list below exactly as it was.
    */
   const termCards =
-    course.terms.length > 0 &&
+    IS_AYMAN && course.terms.length > 0 &&
     course.months.some((month) => course.terms.some((term) => term.id === month.termId));
   const tp = copy.course.termPicker;
   const subscribeHref = `/courses/${encodeURIComponent(course.slug)}/subscribe`;

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Clock, GraduationCap, Layers } from 'lucide-react';
+import { Clock, GraduationCap, Layers, RotateCcw } from 'lucide-react';
 import { copy } from '@ayman/contracts/copy';
 import type { CatalogCourse } from '@ayman/contracts/catalog';
 import { coursePriceBadge } from '@/lib/price';
@@ -10,6 +10,7 @@ import { EmphasisBadge } from '@/components/emphasis-badge';
 import { StreamBadge } from '@/components/stream-badge';
 import { gradeOf } from '@ayman/contracts/grades';
 import { TENANT_GRADES } from '@/lib/tenant-grades';
+import { IS_AYMAN } from '@/lib/tenant';
 
 const c = copy.landing;
 
@@ -79,7 +80,9 @@ export function CourseCard({
   /* A split course is bought by the term: the monthly price badge quoted a
      plan the subscribe page no longer leads with, so the card shows the two
      terms instead and its button goes straight to the term cards. */
-  const byTerms = !offer && (course.termCount ?? 0) >= 2;
+  /* His stack only (`IS_AYMAN`): other teachers keep the price badge and
+     «دخول الكورس» exactly as before. */
+  const byTerms = IS_AYMAN && !offer && (course.termCount ?? 0) >= 2;
   const t = copy.course.termsStrip;
 
   const card = (
@@ -175,7 +178,7 @@ export function CourseCard({
       </div>
 
       <div className="course-card__body">
-        <YearChip systemSlug={course.systemSlug} year={course.year} />
+        {IS_AYMAN ? <YearChip systemSlug={course.systemSlug} year={course.year} /> : null}
         <div className="course-card__head">
           <h3 className="course-card__title">
             <Link href={href}>{course.title}</Link>
@@ -190,21 +193,39 @@ export function CourseCard({
               </span>
               <s className="course-card__was">{offer.was}</s>
             </span>
-          ) : byTerms ? (
-            <span className="course-card__terms" aria-label={t.label}>
-              <span className="course-card__term">
-                <span className="course-card__term-num">١</span>
-                {t.one}
-              </span>
-              <span className="course-card__term">
-                <span className="course-card__term-num">٢</span>
-                {t.two}
-              </span>
-            </span>
-          ) : (
+          ) : byTerms ? null : (
             <span className="course-card__badge">{coursePriceBadge(course)}</span>
           )}
         </div>
+
+        {/* Under the title, full width, not beside it: as a badge in the head
+            it squeezed the title into half the card, and four lines of it
+            would have made the head taller than the cover. Terms on the first
+            row, the reviews dashed under them. */}
+        {byTerms ? (
+          <ul className="course-card__plans" aria-label={t.label}>
+            <li className="course-card__plan">
+              <span className="course-card__plan-mark">١</span>
+              {t.one}
+            </li>
+            <li className="course-card__plan">
+              <span className="course-card__plan-mark">٢</span>
+              {t.two}
+            </li>
+            <li className="course-card__plan course-card__plan--review">
+              <span className="course-card__plan-mark">
+                <RotateCcw aria-hidden="true" />
+              </span>
+              {t.review}
+            </li>
+            <li className="course-card__plan course-card__plan--review">
+              <span className="course-card__plan-mark">
+                <RotateCcw aria-hidden="true" />
+              </span>
+              {t.finals}
+            </li>
+          </ul>
+        ) : null}
 
         {/* Under the title, above the taxonomy meta: a visitor scanning for
             their own stream should find it before reading the system/track

@@ -1741,6 +1741,19 @@
   gap: 0.875rem;
 }
 
+/* Side by side once the panel is desktop-wide: stacked, the second term sat a
+   whole 2:1 picture below the fold and read as an afterthought. The year card
+   (the odd one out) spans the row under them. */
+@container bco (min-width: 46rem) {
+  .bco-term-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bco-term-cards > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
 .bco-term-card {
   display: flex;
   flex-direction: column;
@@ -1856,6 +1869,19 @@
   border-radius: 0.75rem;
   background: color-mix(in oklch, var(--a-9), transparent 84%);
   color: var(--a-11);
+}
+
+/* A featured month's own picture in place of the icon — wider than the
+   square so a 2:1 cover still reads. */
+.bco-term-opt__icon:has(.bco-term-opt__thumb) {
+  inline-size: 4.5rem;
+  overflow: hidden;
+}
+
+.bco-term-opt__thumb {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
 }
 
 .bco-term-opt--best .bco-term-opt__icon {
