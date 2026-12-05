@@ -185,6 +185,10 @@ export function CourseCard({
               </span>
               <s className="course-card__was">{offer.was}</s>
             </span>
+          ) : (course.termCount ?? 0) >= 2 ? (
+            /* A split course is bought by the term: the monthly price here
+               quoted a plan the subscribe page no longer leads with. */
+            <span className="course-card__badge">{copy.course.byTerms}</span>
           ) : (
             <span className="course-card__badge">{coursePriceBadge(course)}</span>
           )}

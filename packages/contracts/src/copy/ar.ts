@@ -2773,6 +2773,9 @@ export const copy = {
     /** `{price}` is EGP, already formatted. Stacked with `priceQuarterly`
      *  as its own row when the course sells both plans. */
     priceMonthly: '{price} ج / الشهر',
+    /** The course card's badge in place of the price once the course sells
+     *  two terms — see `CatalogCourseSchema.termCount`. */
+    byTerms: 'ترم أول + ترم تاني',
     /** The same row when the course sells by curriculum month and every month
      *  is closed — the price is real, there is just nothing to buy yet. Said,
      *  not hidden: a paid course with no price line reads as a free one. */
