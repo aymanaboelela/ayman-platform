@@ -350,7 +350,7 @@ export default async function CourseDetailPage({ params }: { params: Promise<Par
                       {term.subtitle ? <small>{term.subtitle}</small> : null}
                     </div>
                     {term.coverKey ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- a 2:1 thumb; the subscribe page shows the same file the same way
+                      // A raw <img>: a 2:1 thumb, drawn the way the subscribe page draws the same file.
                       <img className="term-pick__img" src={mediaUrl(term.coverKey)} alt="" loading="lazy" />
                     ) : null}
                     <div className="term-pick__acts">
@@ -374,7 +374,6 @@ export default async function CourseDetailPage({ params }: { params: Promise<Par
                               className="term-pick__feature"
                               href={`${subscribeHref}?month=${month.id}`}
                             >
-                              {/* eslint-disable-next-line @next/next/no-img-element -- same 2:1 thumb as the term's */}
                               <img src={mediaUrl(month.coverKey as string)} alt="" loading="lazy" />
                               <span className="term-pick__feature-text">
                                 <b>{month.title}</b>
