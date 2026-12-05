@@ -213,6 +213,18 @@ export default async function CourseDetailPage({ params }: { params: Promise<Par
   const termSale = (term: { priceCents: number; salePriceCents?: number | null }) =>
     activeSalePrice(term.priceCents, term.salePriceCents, course.saleEndsAt, null);
   const saleAnyOn = saleMonthly !== null || saleYearly !== null || course.terms.some((term) => termSale(term) !== null);
+  /*
+   * «اختيار الترم» — the same test as the subscribe panel's `termCardMode`:
+   * the course sells named months grouped under its terms. The price list
+   * then becomes one card per term whose buttons open the subscribe page on
+   * that term (`?plan=term&term=` / `?plan=monthly&term=`); every other
+   * course keeps the list below exactly as it was.
+   */
+  const termCards =
+    course.terms.length > 0 &&
+    course.months.some((month) => course.terms.some((term) => term.id === month.termId));
+  const tp = copy.course.termPicker;
+  const subscribeHref = `/courses/${encodeURIComponent(course.slug)}/subscribe`;
   // الكتاب الورقي — entirely independent of `priced` above: a free course
   // can sell a book, and a priced one can sell none. Both `bookTitle` and
   // `bookPriceCents` are set together or not at all (`courses_book_needs_
@@ -318,7 +330,68 @@ export default async function CourseDetailPage({ params }: { params: Promise<Par
             )}
           </div>
 
-          {priced ? (
+          {priced && termCards ? (
+            <div className="term-pick">
+              <p className="term-pick__head">
+                <b>{tp.title}</b>
+                <span>{tp.hint}</span>
+              </p>
+              {course.terms.map((term) => {
+                const termMonths = course.months.filter((month) => month.termId === term.id);
+                const monthCents =
+                  monthlyForSaleCents(course) === null || termMonths.length === 0
+                    ? null
+                    : Math.min(...termMonths.map((month) => month.priceCents ?? (course.monthlyPriceCents as number)));
+                const onSale = termSale(term);
+                return (
+                  <div key={term.id} className="term-pick__term">
+                    <div className="term-pick__name">
+                      <b>{term.title}</b>
+                      {term.subtitle ? <small>{term.subtitle}</small> : null}
+                    </div>
+                    {term.coverKey ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- a 2:1 thumb; the subscribe page shows the same file the same way
+                      <img className="term-pick__img" src={mediaUrl(term.coverKey)} alt="" loading="lazy" />
+                    ) : null}
+                    <div className="term-pick__acts">
+                      <Link className="term-pick__full" href={`${subscribeHref}?plan=term&term=${term.id}`}>
+                        <span>{tp.full}</span>
+                        <i>{formatCopy(tp.price, { price: formatEGP(onSale ?? term.priceCents) })}</i>
+                      </Link>
+                      {monthCents !== null ? (
+                        <Link className="term-pick__month" href={`${subscribeHref}?plan=monthly&term=${term.id}`}>
+                          <span>{tp.monthly}</span>
+                          <i>{formatCopy(tp.price, { price: formatEGP(monthCents) })}</i>
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+              {course.yearlyPriceCents !== null ? (
+                (() => {
+                  const yearCents = saleYearly ?? course.yearlyPriceCents;
+                  const saved = course.terms.reduce((sum, term) => sum + term.priceCents, 0) - yearCents;
+                  return (
+                    <Link className="term-pick__year" href={`${subscribeHref}?plan=yearly`}>
+                      <span>
+                        <b>
+                          {tp.year}
+                          {saved > 0 ? (
+                            <span className="term-pick__save">
+                              {formatCopy(tp.save, { amount: formatEGP(saved) })}
+                            </span>
+                          ) : null}
+                        </b>
+                        <small>{tp.yearHint}</small>
+                      </span>
+                      <i>{formatCopy(tp.price, { price: formatEGP(yearCents) })}</i>
+                    </Link>
+                  );
+                })()
+              ) : null}
+            </div>
+          ) : priced ? (
             <div className="course-aside__price">
               {/*
                 «عرض» — a plan on offer reads its offer price, with a tag

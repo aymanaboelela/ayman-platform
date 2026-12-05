@@ -2773,9 +2773,15 @@ export const copy = {
     /** `{price}` is EGP, already formatted. Stacked with `priceQuarterly`
      *  as its own row when the course sells both plans. */
     priceMonthly: '{price} ج / الشهر',
-    /** The course card's badge in place of the price once the course sells
-     *  two terms — see `CatalogCourseSchema.termCount`. */
-    byTerms: 'ترم أول + ترم تاني',
+    /** The course card's two-term strip, in place of the price badge once
+     *  the course sells two terms — see `CatalogCourseSchema.termCount`. */
+    termsStrip: {
+      label: 'الكورس على ترمين',
+      hint: 'ترم لوحده أو الاتنين',
+      one: 'الترم الأول',
+      two: 'الترم التاني',
+      cta: 'الاشتراك في الكورس',
+    },
     /** The same row when the course sells by curriculum month and every month
      *  is closed — the price is real, there is just nothing to buy yet. Said,
      *  not hidden: a paid course with no price line reads as a free one. */
@@ -2786,6 +2792,19 @@ export const copy = {
     /** `{term}` — the term's own title, `{price}` — EGP, already formatted.
      *  One row per open, priced term — see `CatalogCourseTerm`'s own doc. */
     priceTerm: '{price} ج / {term}',
+    /** «اختيار الترم» — the course page's price block on a course that sells
+     *  named months under its terms: one card per term, each opening the
+     *  subscribe page on that term's whole-term or month step. */
+    termPicker: {
+      title: 'اختيار الترم',
+      hint: 'ترم لوحده، بالشهر، أو السنة كلها',
+      full: 'الترم كامل',
+      monthly: 'بالشهر',
+      year: 'السنة كاملة',
+      yearHint: 'الترمين — كل الشهور',
+      save: 'توفير {amount} جنيه',
+      price: '{price} ج',
+    },
     /** «عرض» on the course page — the tag beside a price sold below its
      *  regular one, which is drawn struck through next to it. */
     saleTag: 'عرض',

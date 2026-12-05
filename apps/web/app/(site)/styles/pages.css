@@ -577,6 +577,14 @@
   place-items: center;
 }
 
+/* A real cover sizes the box itself. `sections.css` says the same in
+   `.course-aside__thumb--bleed`, but this file loads AFTER it, so the 16/10
+   above won at equal specificity: a 16:9 poster sat centred in a 16:10 box
+   with a dark strip above and below it. Two classes outrank one. */
+.course-aside__thumb.course-aside__thumb--bleed {
+  aspect-ratio: auto;
+}
+
 /* The cover is shown whole here too — `.cover-fit__*` in `sections.css`. This
    box is 16/10 and the cover on production is 3:2, so `cover` was trimming the
    top of the artwork's own title on the page the course is named on. */
@@ -1695,4 +1703,194 @@
   flex-wrap: wrap;
   gap: 0.75rem;
   margin-block-start: clamp(1.25rem, 3vw, 1.75rem);
+}
+
+/* ── «اختيار الترم» — the course aside's price block on a term course ───────
+   See `termCards` in `courses/[slug]/page.tsx`. One accent-tinted card per
+   term: name and its line, the term picture, then «الترم كامل» (solid) and
+   «بالشهر» (outline) side by side. The year sits under them dashed, because
+   it is the one choice that is not a term. */
+.term-pick {
+  display: grid;
+  gap: 0.75rem;
+  margin-block-start: 1rem;
+}
+
+.term-pick__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+.term-pick__head b {
+  font-size: var(--fs-text-lg);
+  color: var(--site-fg);
+}
+
+.term-pick__head span {
+  font-size: var(--fs-text-xs);
+  color: var(--site-fg-2);
+}
+
+.term-pick__term {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem;
+  border-radius: 0.875rem;
+  border: 1px solid color-mix(in oklab, var(--site-accent-solid) 30%, transparent);
+  background: color-mix(in oklab, var(--site-accent-solid) 8%, var(--site-card));
+}
+
+.term-pick__name {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.term-pick__name b {
+  font-size: var(--fs-text-base);
+  color: var(--site-fg);
+}
+
+.term-pick__name small {
+  font-size: var(--fs-text-xs);
+  color: var(--site-fg-2);
+}
+
+.term-pick__img {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  border-radius: 0.5rem;
+}
+
+.term-pick__acts {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+}
+
+.term-pick__full,
+.term-pick__month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.625rem;
+  font-size: var(--fs-text-sm);
+  font-weight: var(--fw-bold);
+  transition: filter var(--d-hover) var(--ease);
+}
+
+.term-pick__full {
+  background: var(--site-accent-solid);
+  color: var(--site-on-accent);
+}
+
+.term-pick__full:hover {
+  filter: brightness(1.06);
+}
+
+.term-pick__month {
+  border: 1px solid var(--site-line-strong);
+  color: var(--site-fg);
+}
+
+.term-pick__month:hover {
+  background: color-mix(in oklab, var(--site-accent-solid) 10%, transparent);
+}
+
+.term-pick__full i,
+.term-pick__month i,
+.term-pick__year i {
+  font-style: normal;
+  font-family: var(--font-mono);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.term-pick__year {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.875rem;
+  border: 1px dashed var(--site-line-strong);
+  color: var(--site-fg);
+}
+
+.term-pick__year b {
+  font-size: var(--fs-text-sm);
+}
+
+.term-pick__year small {
+  display: block;
+  font-size: var(--fs-text-xs);
+  color: var(--site-fg-2);
+}
+
+.term-pick__year i {
+  font-weight: var(--fw-bold);
+}
+
+.term-pick__save {
+  display: inline-block;
+  margin-inline-start: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--r-full);
+  background: var(--ok);
+  color: var(--n-1);
+  font-size: 0.7rem;
+  font-weight: var(--fw-bold);
+}
+
+/* «عن الكورس» written as a list — each point a tinted tile with a check in
+   the accent, two to a row where there is room. The description is the
+   teacher's own rich text (`RichText`), so this styles whatever list they
+   write; a paragraph-only description is untouched. */
+.course-panel__body ul {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+}
+
+.course-panel__body li {
+  position: relative;
+  padding: 0.85rem 1rem;
+  padding-inline-start: 3.25rem;
+  border-radius: 0.875rem;
+  border: 1px solid color-mix(in oklab, var(--site-accent-solid) 28%, transparent);
+  background: color-mix(in oklab, var(--site-accent-solid) 7%, var(--site-card));
+  font-size: var(--fs-text-sm);
+  line-height: 1.6;
+}
+
+.course-panel__body li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0.9rem;
+  inset-block-start: 0.95rem;
+  inline-size: 1.6rem;
+  block-size: 1.6rem;
+  border-radius: var(--r-full);
+  background: var(--site-accent-solid)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E")
+    center / 0.95rem no-repeat;
+}
+
+.course-panel__body li strong {
+  display: block;
+  font-size: var(--fs-text-base);
+  color: var(--site-fg);
 }
