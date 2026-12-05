@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Clock, GraduationCap, Layers } from 'lucide-react';
+import { Clock, GraduationCap, Layers, RotateCcw } from 'lucide-react';
 import { copy } from '@ayman/contracts/copy';
 import type { CatalogCourse } from '@ayman/contracts/catalog';
 import { coursePriceBadge } from '@/lib/price';
@@ -10,6 +10,7 @@ import { EmphasisBadge } from '@/components/emphasis-badge';
 import { StreamBadge } from '@/components/stream-badge';
 import { gradeOf } from '@ayman/contracts/grades';
 import { TENANT_GRADES } from '@/lib/tenant-grades';
+import { IS_AYMAN } from '@/lib/tenant';
 
 const c = copy.landing;
 
@@ -190,21 +191,45 @@ export function CourseCard({
               </span>
               <s className="course-card__was">{offer.was}</s>
             </span>
-          ) : byTerms ? (
-            <span className="course-card__terms" aria-label={t.label}>
-              <span className="course-card__term">
-                <span className="course-card__term-num">١</span>
-                {t.one}
-              </span>
-              <span className="course-card__term">
-                <span className="course-card__term-num">٢</span>
-                {t.two}
-              </span>
-            </span>
-          ) : (
+          ) : byTerms ? null : (
             <span className="course-card__badge">{coursePriceBadge(course)}</span>
           )}
         </div>
+
+        {/* Under the title, full width, not beside it: as a badge in the head
+            it squeezed the title into half the card, and four lines of it
+            would have made the head taller than the cover. Terms on the first
+            row, the reviews dashed under them. */}
+        {byTerms ? (
+          <ul className="course-card__plans" aria-label={t.label}>
+            <li className="course-card__plan">
+              <span className="course-card__plan-mark">١</span>
+              {t.one}
+            </li>
+            <li className="course-card__plan">
+              <span className="course-card__plan-mark">٢</span>
+              {t.two}
+            </li>
+            {/* His courses only: the reviews are what HIS terms contain, and a
+                card is no place to promise another teacher's content. */}
+            {IS_AYMAN ? (
+              <>
+                <li className="course-card__plan course-card__plan--review">
+                  <span className="course-card__plan-mark">
+                    <RotateCcw aria-hidden="true" />
+                  </span>
+                  {t.review}
+                </li>
+                <li className="course-card__plan course-card__plan--review">
+                  <span className="course-card__plan-mark">
+                    <RotateCcw aria-hidden="true" />
+                  </span>
+                  {t.finals}
+                </li>
+              </>
+            ) : null}
+          </ul>
+        ) : null}
 
         {/* Under the title, above the taxonomy meta: a visitor scanning for
             their own stream should find it before reading the system/track

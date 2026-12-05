@@ -1741,6 +1741,19 @@
   gap: 0.875rem;
 }
 
+/* Side by side once the panel is desktop-wide: stacked, the second term sat a
+   whole 2:1 picture below the fold and read as an afterthought. The year card
+   (the odd one out) spans the row under them. */
+@container bco (min-width: 46rem) {
+  .bco-term-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bco-term-cards > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
 .bco-term-card {
   display: flex;
   flex-direction: column;
