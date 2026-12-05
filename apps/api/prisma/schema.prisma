@@ -1337,6 +1337,9 @@ model CourseMonth {
   /// the catalog as `month.priceCents ?? course.monthlyPriceCents`. A course
   /// «عرض» on the monthly price does not discount a month with its own price.
   priceCents Int? @map("price_cents")
+  /// «صورة الشهر» — a storage key under `/media/`. A month with one is shown
+  /// on the course page as its own card with a direct subscribe button.
+  coverKey   String?  @map("cover_key")
 
   /// The calendar date this curriculum month opened, when the instructor
   /// bothers to set one. Used by exactly two things: the default selection in

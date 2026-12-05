@@ -76,6 +76,11 @@ export function CourseCard({
 }) {
   const href = `/courses/${course.slug}`;
   const offer = courseOffer(course);
+  /* A split course is bought by the term: the monthly price badge quoted a
+     plan the subscribe page no longer leads with, so the card shows the two
+     terms instead and its button goes straight to the term cards. */
+  const byTerms = !offer && (course.termCount ?? 0) >= 2;
+  const t = copy.course.termsStrip;
 
   const card = (
     <>
@@ -185,10 +190,17 @@ export function CourseCard({
               </span>
               <s className="course-card__was">{offer.was}</s>
             </span>
-          ) : (course.termCount ?? 0) >= 2 ? (
-            /* A split course is bought by the term: the monthly price here
-               quoted a plan the subscribe page no longer leads with. */
-            <span className="course-card__badge">{copy.course.byTerms}</span>
+          ) : byTerms ? (
+            <span className="course-card__terms" aria-label={t.label}>
+              <span className="course-card__term">
+                <span className="course-card__term-num">١</span>
+                {t.one}
+              </span>
+              <span className="course-card__term">
+                <span className="course-card__term-num">٢</span>
+                {t.two}
+              </span>
+            </span>
           ) : (
             <span className="course-card__badge">{coursePriceBadge(course)}</span>
           )}
@@ -222,9 +234,15 @@ export function CourseCard({
           </span>
         </div>
 
-        <Link className="site-btn site-btn--outline course-card__cta" href={href} tabIndex={-1}>
-          {c.courseOpen}
-        </Link>
+        {byTerms ? (
+          <Link className="site-btn site-btn--solid course-card__cta" href={`${href}/subscribe`} tabIndex={-1}>
+            {t.cta}
+          </Link>
+        ) : (
+          <Link className="site-btn site-btn--outline course-card__cta" href={href} tabIndex={-1}>
+            {c.courseOpen}
+          </Link>
+        )}
       </div>
     </>
   );

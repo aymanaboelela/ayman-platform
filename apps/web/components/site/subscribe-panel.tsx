@@ -149,7 +149,10 @@ function requestedMonthIds(months: readonly { id: string }[], owned: readonly st
  * course, resolves to `null` and the panel opens on its ordinary plan grid.
  * No price travels in the link — the amount is always this panel's own.
  */
-type RequestedPlan = { plan: 'monthly' | 'yearly' } | { plan: 'term'; termId: string };
+type RequestedPlan =
+  | { plan: 'yearly' }
+  | { plan: 'monthly'; termId?: string }
+  | { plan: 'term'; termId: string };
 
 function requestedPlan(live: {
   monthlyPriceCents: number | null;
@@ -161,7 +164,11 @@ function requestedPlan(live: {
   const plan = params.get('plan');
   if (plan === 'yearly') return live.yearlyPriceCents !== null ? { plan } : null;
   if (plan === 'monthly') {
-    return live.monthlyOnSale !== false && live.monthlyPriceCents !== null ? { plan } : null;
+    if (live.monthlyOnSale === false || live.monthlyPriceCents === null) return null;
+    // `&term=` — the course page's «بالشهر» on one term card opens the
+    // picker already on that term. A term not on sale is dropped, not refused.
+    const termId = params.get('term');
+    return termId !== null && live.terms.some((term) => term.id === termId) ? { plan, termId } : { plan };
   }
   if (plan === 'term') {
     const termId = params.get('term');
@@ -1015,6 +1022,7 @@ export function SubscribePanel({
           if (!owned?.coversAll) {
             setPlan('monthly');
             setTermId(null);
+            setMonthTerm(asked.termId ?? null);
             setSelectedMonthIds([]);
             setStep('chooseMonths');
             return;

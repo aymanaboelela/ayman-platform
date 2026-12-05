@@ -260,6 +260,7 @@ export class CatalogService {
             title: true,
             priceCents: true,
             termId: true,
+            coverKey: true,
             // Published LECTURES only — quizzes are the check on the content,
             // not the content, and «شهر ٢ — ٥ محاضرات» must count what
             // `CatalogService` already calls a lesson everywhere else.
@@ -365,6 +366,7 @@ export class CatalogService {
               // grouping by; a month pointing at a closed term reads as
               // ungrouped rather than as a tab with nothing behind it.
               termId: row.terms.some((term) => term.id === month.termId) ? month.termId : null,
+              coverKey: month.coverKey,
             })),
       terms: row.terms.map((term) => ({
         id: term.id,

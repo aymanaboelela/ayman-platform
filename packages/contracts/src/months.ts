@@ -67,6 +67,9 @@ export const CourseMonthSchema = z.object({
    *  month before terms had months). Defaulted so an API one deploy behind
    *  still parses; read it as `?? null`. */
   termId: z.uuid().nullish(),
+  /** «صورة الشهر» — a month with a picture is promoted on the course page as
+   *  its own card («مراجعة الترم الأول»). Nullish so an older API parses. */
+  coverKey: z.string().nullish(),
 });
 export type CourseMonth = z.infer<typeof CourseMonthSchema>;
 
@@ -108,6 +111,8 @@ export const CourseMonthWriteSchema = z
     /** EGP cents; null = the course's monthly price. «شهور الترم التاني بـ١٨٠»
      *  while the first term's stay at the course's 150. */
     priceCents: z.number().int().min(0).max(10_000_000).nullable().optional(),
+    /** «صورة الشهر» — a media key, or null to remove it. */
+    coverKey: z.string().max(255).nullable().optional(),
   })
   .strict();
 export type CourseMonthWriteInput = z.infer<typeof CourseMonthWriteSchema>;

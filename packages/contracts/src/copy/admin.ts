@@ -608,6 +608,10 @@ const admin = {
     termNone: 'مش تبع ترم',
     ownPriceLabel: 'سعر الشهر ده (جنيه)',
     ownPriceNone: 'زي سعر الشهر في الكورس',
+    /** «صورة الشهر» — a month with one gets its own card on the course page
+     *  («مراجعة الترم الأول») with a direct subscribe button. */
+    coverLabel: 'صورة الشهر',
+    coverHint: 'اختياري. الشهر اللي ليه صورة بيظهر في صفحة الكورس ككارت لوحده بزرار اشتراك مباشر. أحسن مقاس ١٢٠٠ × ٦٠٠.',
     ownPriceBadge: '{price} جنيه',
     open: 'مفتوح للاشتراك',
     closed: 'مقفول',
