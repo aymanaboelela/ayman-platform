@@ -2804,6 +2804,8 @@ export const copy = {
       yearHint: 'الترمين — كل الشهور',
       save: 'توفير {amount} جنيه',
       price: '{price} ج',
+      /** On a month promoted by its picture («مراجعة الترم الأول»). */
+      monthAlone: 'الاشتراك فيه لوحده',
     },
     /** «عرض» on the course page — the tag beside a price sold below its
      *  regular one, which is drawn struck through next to it. */

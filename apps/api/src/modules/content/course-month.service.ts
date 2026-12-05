@@ -75,6 +75,7 @@ function toAdminMonth(
     priceCents: month.priceCents ?? course.monthlyPriceCents ?? 0,
     customPriceCents: month.priceCents,
     termId: month.termId,
+    coverKey: month.coverKey,
   };
 }
 
@@ -131,6 +132,7 @@ export class CourseMonthService {
           startsOn: input.startsOn === null ? null : new Date(`${input.startsOn}T00:00:00.000Z`),
           termId: input.termId ?? null,
           priceCents: input.priceCents ?? null,
+          coverKey: input.coverKey ?? null,
         },
       });
     } catch (error) {
@@ -245,6 +247,7 @@ export class CourseMonthService {
           }),
           ...(input.termId !== undefined && { termId: input.termId }),
           ...(input.priceCents !== undefined && { priceCents: input.priceCents }),
+          ...(input.coverKey !== undefined && { coverKey: input.coverKey }),
         },
       });
     } catch (error) {

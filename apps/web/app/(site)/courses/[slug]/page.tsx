@@ -365,6 +365,25 @@ export default async function CourseDetailPage({ params }: { params: Promise<Par
                         </Link>
                       ) : null}
                     </div>
+                    {monthCents !== null
+                      ? termMonths
+                          .filter((month) => month.coverKey)
+                          .map((month) => (
+                            <Link
+                              key={month.id}
+                              className="term-pick__feature"
+                              href={`${subscribeHref}?month=${month.id}`}
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element -- same 2:1 thumb as the term's */}
+                              <img src={mediaUrl(month.coverKey as string)} alt="" loading="lazy" />
+                              <span className="term-pick__feature-text">
+                                <b>{month.title}</b>
+                                <span>{tp.monthAlone}</span>
+                              </span>
+                              <i>{formatCopy(tp.price, { price: formatEGP(month.priceCents) })}</i>
+                            </Link>
+                          ))
+                      : null}
                   </div>
                 );
               })}

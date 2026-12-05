@@ -1894,3 +1894,57 @@
   font-size: var(--fs-text-base);
   color: var(--site-fg);
 }
+
+/* A month promoted by its own picture («مراجعة الترم الأول»), inside its
+   term's card under the two buttons: thumb, name, and its own price — the
+   one month a student may want without the rest of the term. */
+.term-pick__feature {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  padding-inline-end: 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--site-accent-solid) 45%, transparent);
+  background: var(--site-card);
+  color: var(--site-fg);
+  transition: background var(--d-hover) var(--ease);
+}
+
+.term-pick__feature:hover {
+  background: color-mix(in oklab, var(--site-accent-solid) 10%, var(--site-card));
+}
+
+.term-pick__feature img {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  border-radius: 0.5rem;
+}
+
+.term-pick__feature-text {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.term-pick__feature-text b {
+  font-size: var(--fs-text-sm);
+}
+
+.term-pick__feature-text span {
+  font-size: var(--fs-text-xs);
+  color: var(--site-accent-text);
+  font-weight: var(--fw-semibold);
+}
+
+.term-pick__feature i {
+  font-style: normal;
+  font-weight: var(--fw-bold);
+  font-family: var(--font-mono);
+  direction: ltr;
+  unicode-bidi: isolate;
+}

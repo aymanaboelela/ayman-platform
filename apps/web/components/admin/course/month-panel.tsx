@@ -23,6 +23,7 @@ import {
 } from '@/app/(admin)/admin/courses/actions';
 import type { AdminCourseDetail } from '@/app/(admin)/admin/courses/[id]/page';
 import { parsePounds, poundsOf } from '@/lib/pounds';
+import { MediaKeyField } from '../media-key-field';
 import { ConfirmButton } from './confirm-button';
 import { InlineTitle } from './inline-title';
 
@@ -421,7 +422,7 @@ function MonthTermAndPrice({
   const [draft, setDraft] = useState(poundsOf(month.customPriceCents ?? null));
   const [dirty, setDirty] = useState(false);
 
-  async function save(input: { termId?: string | null; priceCents?: number | null }) {
+  async function save(input: { termId?: string | null; priceCents?: number | null; coverKey?: string | null }) {
     setPending(true);
     const result = await updateMonthAction(courseId, month.id, input);
     setPending(false);
@@ -484,6 +485,17 @@ function MonthTermAndPrice({
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
           }}
+        />
+      </div>
+      <div className="month-tile__cover">
+        <MediaKeyField
+          name={`monthCover-${month.id}`}
+          id={`month-cover-${month.id}`}
+          label={c.coverLabel}
+          hint={c.coverHint}
+          defaultValue={month.coverKey ?? null}
+          shape="wide"
+          onChange={(key) => void save({ coverKey: key })}
         />
       </div>
     </div>
