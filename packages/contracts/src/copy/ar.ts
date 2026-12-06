@@ -7343,6 +7343,53 @@ export const copy = {
     /** «الكتب» on the bio-link page — a destination, not an ad. */
     booksTitle: 'اطلب الكتاب',
     booksNote: 'كتب المنهج بالترمين، توصلك لحد البيت',
+
+    /**
+     * The year → عربي/لغات sheets behind «الكورسات», «مراجعة الترم الأول» and
+     * «اطلب الكتاب» (`(link)/links/linkhub-picker.tsx`). Every line is
+     * ungendered — questions and nouns, no imperatives — because the reader is
+     * whoever the WhatsApp reply was sent to.
+     */
+    picker: {
+      coursesNote: 'اختيار السنة والنسخة، والكورس المناسب بيظهر على طول',
+      coursesHead: 'الكورس المناسب',
+      booksNote: 'كتاب الترم الأول وباكدج الترم التاني — التوصيل لحد البيت',
+      revisionTitle: 'مراجعة الترم الأول',
+      revisionNote: 'مراجعة شاملة على الترم كله قبل الامتحان',
+      revisionPoints: ['مراجعة شاملة على كل وحدات الترم الأول', 'مناسبة قبل امتحان الترم مباشرة', 'تنزل خلال شهر بإذن الله'],
+      revisionCta: 'الاشتراك في المراجعة',
+      revisionOwned: 'المراجعة مفتوحة بالفعل على الحساب ده',
+      revisionSoon: 'المراجعة لسه بتتجهز — تابعوا قناة الواتساب',
+      badgeNew: 'جديد',
+      yearQ: 'في سنة كام؟',
+      streamQ: 'عربي ولا لغات؟',
+      arabic: 'عربي',
+      arabicHint: 'المنهج بالعربي',
+      languages: 'لغات',
+      languagesHint: 'Languages',
+      stepOf: 'خطوة {n} من {total}',
+      planQ: 'الاشتراك بإيه؟',
+      monthly: 'بالشهر',
+      perMonth: 'للشهر',
+      yearly: 'السنة كاملة',
+      price: '{n} جنيه',
+      owned: 'الكورس ده مفتوح بالفعل على الحساب',
+      openCourse: 'دخول الكورس',
+      details: 'تفاصيل الكورس',
+      needsAccount: 'الاشتراك محتاج حساب — بعد تسجيل الدخول أو عمل حساب، صفحة الدفع بتفتح على طول.',
+      termFirst: 'الترم الأول',
+      termSecond: 'الترم التاني',
+      bookCta: 'طلب الكتاب',
+      outOfStock: 'خلص مؤقتًا',
+      freeShipping: 'السعر شامل الشحن لحد البيت',
+      change: 'تغيير',
+      back: 'رجوع',
+      close: 'إغلاق',
+      loading: 'لحظة…',
+      failed: 'مقدرناش نحمّل البيانات دلوقتي.',
+      retry: 'إعادة المحاولة',
+      none: 'مفيش حاجة متاحة للاختيار ده لسه.',
+    },
   },
 
   /**

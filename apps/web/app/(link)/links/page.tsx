@@ -16,7 +16,8 @@ import {
 import { waMeHref } from '@ayman/contracts/whatsapp';
 import { getEntitlements } from '@/lib/entitlements';
 import { TENANT_CONTACT_FALLBACK } from '@/lib/tenant-contact';
-import { tenantName } from '@/lib/tenant';
+import { IS_AYMAN, tenantName } from '@/lib/tenant';
+import { LinkhubPicker } from './linkhub-picker';
 import { tenantSentence } from '@/lib/tenant-copy';
 import { TEACHES_CODE } from '@/lib/tenant-subject';
 import { bySubject } from '@/lib/subject-copy';
@@ -229,6 +230,37 @@ export default async function LinksPage() {
           {c.groupPlatform}
         </h2>
         <ul className="linkhub__list">
+          {/*
+            His stack: the bio link is also what goes out in every WhatsApp
+            reply to «عاوز التفاصيل», so the three rows that lead to a purchase
+            ASK (year, then عربي/لغات) and end on the one course, revision
+            month or book that answers it — see `linkhub-picker.tsx`. «نيوز»
+            and «التأسيس» are dropped there: nobody asking for prices is
+            looking for either, and every extra row pushes «تابعه» further
+            below the fold on a phone.
+
+            Every other stack keeps the plain list, untouched.
+          */}
+          {IS_AYMAN ? (
+            <>
+              <LinkhubPicker books={features.books} />
+              <Row
+                href="/register"
+                internal
+                icon={<Sparkles size={20} aria-hidden="true" />}
+                title={c.registerTitle}
+                note={c.registerNote}
+              />
+              <Row
+                href="/about"
+                internal
+                icon={<UserRound size={20} aria-hidden="true" />}
+                title={tenantSentence(c.aboutTitle)}
+                note={c.aboutNote}
+              />
+            </>
+          ) : (
+          <>
           <Row
             href="/courses"
             internal
@@ -289,6 +321,8 @@ export default async function LinksPage() {
             title={tenantSentence(c.aboutTitle)}
             note={c.aboutNote}
           />
+          </>
+          )}
         </ul>
       </section>
 
@@ -300,6 +334,32 @@ export default async function LinksPage() {
         <h2 className="linkhub__group-label" id="linkhub-follow">
           {c.groupFollow}
         </h2>
+        {/* His stack: one row of round brand marks, side by side, no text —
+            the four accounts fit on one line of a phone, and «تابعه» stops
+            costing four rows of scroll. The name rides on `aria-label` and
+            `title`, so nothing is lost to a screen reader or a long-press. */}
+        {IS_AYMAN ? (
+          <ul className="linkhub__socials">
+            {social.map((row) => {
+              const mark = SOCIAL_MARKS[row.key];
+              return (
+                <li key={row.key}>
+                  <a
+                    className="linkhub__social"
+                    href={row.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${row.label} — ${c.opens}`}
+                    title={row.label}
+                    style={{ '--brand': inkBrand(mark) } as React.CSSProperties}
+                  >
+                    <SocialIcon mark={mark} size={24} />
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
         <ul className="linkhub__list">
           {social.map((row) => {
             const mark = SOCIAL_MARKS[row.key];
@@ -322,6 +382,7 @@ export default async function LinksPage() {
             );
           })}
         </ul>
+        )}
       </section>
 
       <section
