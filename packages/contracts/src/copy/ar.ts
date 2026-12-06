@@ -7467,7 +7467,24 @@ export const copy = {
     metaTitle: 'كتب أيمن أبو العلا — اطلبها وتوصلك البيت',
     metaDescription:
       'كتب البرمجة وعلوم الحاسب بالترم الأول والتاني، شرح وأسئلة ونماذج امتحانات. اطلب اللي محتاجه ويوصلك لحد باب البيت.',
-    lead: 'اختار الكتب اللي محتاجها، حدد العدد، وابعت طلبك — والباقي علينا.',
+    lead: 'كل كتب المنهج في مكان واحد — كتاب أو أكتر في طلب واحد، والباقي علينا.',
+    /* ── «الترم التاني» hero cards (`BooksTermSpotlight`, his stack only) ──
+       One card per year with the عربي / لغات choice inside it — see that
+       component. `chosenValue` says the pick back in words before the button
+       does, so a student cannot pay for the wrong edition by misreading a
+       cover. */
+    spot: {
+      kicker: 'جديد · الترم التاني',
+      edition: 'النسخة',
+      arabic: 'عربي',
+      arabicHint: 'الكتب بالعربي',
+      languages: 'لغات',
+      languagesHint: 'Languages — بالإنجليزي',
+      chosen: 'اختيارك:',
+      chosenValue: '{title} · {year} · نسخة {edition}',
+      contents: 'الطلب فيه',
+      addCta: 'إضافة نسخة {edition} للطلب',
+    },
     /**
      * The shelf a book with no subject sits under.
      *
@@ -7489,15 +7506,15 @@ export const copy = {
      *  `pages` above, which counts the pages inside ONE book. */
     shelfCount: '{n} كتاب',
     /* ── The card's own actions ─────────────────────────────────────────── */
-    add: 'ضيفه للطلب',
+    add: 'إضافة للطلب',
     added: 'في الطلب',
-    remove: 'شيله',
+    remove: 'إزالة',
     /** On a book whose `stock` has hit zero. It still renders — a card that
      *  vanishes reads as a broken page — and it says why it cannot be bought. */
     outOfStock: 'خلص دلوقتي',
     /* ── The basket ───────────────────────────────────────────────────────── */
     cartTitle: 'طلبك',
-    cartEmpty: 'لسه مختارتش أي كتاب',
+    cartEmpty: 'لسه مفيش كتب في الطلب',
     /** Under `cartEmpty` in the basket rail — what the rail is FOR, before
      *  there is anything in it. Passive on purpose: one string for every
      *  student, so no «اختار/اختاري». */
