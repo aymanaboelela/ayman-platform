@@ -5294,6 +5294,20 @@ const admin = {
        in the right direction. */
     exportPdf: 'تحميل PDF',
     exportPdfHint: 'نفس اللستة دي مظبوطة على A4 — تفتح وتطبع أو تحفظها PDF.',
+    /** The picker that opens before the PDF / shipping cards — «يسألني الأول:
+     *  الكل ولا الترم الأول ولا التاني، عربي ولا لغات». Ticking both boxes of a
+     *  group is «الكل». */
+    printPick: {
+      title: 'هتطبع إيه؟',
+      term: 'الترم',
+      edition: 'النسخة',
+      first: 'الترم الأول',
+      second: 'الترم التاني',
+      general: 'عربي',
+      languages: 'لغات',
+      open: 'افتح',
+      needOne: 'علّم اختيار واحد على الأقل في كل سطر',
+    },
 
     /* ── كروت الشحن ───────────────────────────────────────────────────────── */
     /** «هخده نص بس الكرت وتحطه على الشحنة» — كرت لكل طرد، أربعة في الورقة،

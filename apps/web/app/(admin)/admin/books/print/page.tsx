@@ -9,6 +9,8 @@ import { formatCopy } from '@ayman/contracts/format';
 import {
   AdminBookOrderFilterSchema,
   AdminBookOrderStreamSchema,
+  AdminBookOrderTermSchema,
+  bookOrderTermWord,
   PackingListSchema,
   bookOrderYearWord,
 } from '@ayman/contracts/admin/book-orders';
@@ -104,6 +106,7 @@ export default async function BookOrdersPrintPage({
      from. */
   const status = AdminBookOrderFilterSchema.catch('paid').parse(one('status'));
   const stream = AdminBookOrderStreamSchema.safeParse(one('stream')).data;
+  const term = AdminBookOrderTermSchema.safeParse(one('term')).data;
   const year = YearFilterSchema.safeParse(one('year')).data;
   const from = one('from');
   const to = one('to');
@@ -113,6 +116,7 @@ export default async function BookOrdersPrintPage({
   if (from) listQuery.set('from', from);
   if (to) listQuery.set('to', to);
   if (stream) listQuery.set('stream', stream);
+  if (term) listQuery.set('term', term);
   if (year !== undefined) listQuery.set('year', String(year));
   if (query) listQuery.set('q', query);
 
@@ -171,6 +175,7 @@ export default async function BookOrdersPrintPage({
               STATUS_LABEL[status] ?? status,
               dateRange,
               stream ? (stream === 'general' ? c.streamGeneral : c.streamLanguages) : null,
+              bookOrderTermWord(term),
               year !== undefined ? formatCopy(c.printYear, { n: String(year) }) : null,
               query ? formatCopy(c.printSearch, { q: query }) : null,
             ]

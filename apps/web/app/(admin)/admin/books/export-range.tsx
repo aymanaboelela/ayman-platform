@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { copy } from '@ayman/contracts/copy/admin';
@@ -188,25 +188,23 @@ export function ExportRange({
   if (compact) {
     return (
       <div className="flex flex-wrap items-center gap-1.5">
-        <a
-          href={`/admin/books/print?${params.toString()}`}
-          target="_blank"
-          rel="noopener"
+        <PrintPicker
+          page="print"
+          params={params}
+          stream={filters?.stream}
+          label={c.exportPdf}
+          hint={c.exportPdfHint}
           className="rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-[length:var(--fs-text-xs)] text-accent-text transition-colors duration-[160ms] ease-out hover:bg-accent/20"
-          title={c.exportPdfHint}
-        >
-          {c.exportPdf}
-        </a>
+        />
         {batchable ? (
-          <a
-            href={`/admin/books/labels?${params.toString()}`}
-            target="_blank"
-            rel="noopener"
+          <PrintPicker
+            page="labels"
+            params={params}
+            stream={filters?.stream}
+            label={c.labelsButton}
+            hint={c.labelsHint}
             className="rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-[length:var(--fs-text-xs)] text-accent-text transition-colors duration-[160ms] ease-out hover:bg-accent/20"
-            title={c.labelsHint}
-          >
-            {c.labelsButton}
-          </a>
+          />
         ) : null}
         <a
           href={`/api/admin/book-orders/export?${params.toString()}`}
@@ -315,15 +313,14 @@ export function ExportRange({
         and every Node PDF library would hand the print shop reversed, unjoined
         letters. The browser already does it perfectly.
       */}
-      <a
-        href={`/admin/books/print?${params.toString()}`}
-        target="_blank"
-        rel="noopener"
+      <PrintPicker
+        page="print"
+        params={params}
+        stream={filters?.stream}
+        label={c.exportPdf}
+        hint={c.exportPdfHint}
         className="rounded-full border border-accent/40 bg-accent/10 px-3.5 py-1.5 text-[length:var(--fs-text-sm)] text-accent-text transition-colors duration-[160ms] ease-out hover:bg-accent/20"
-        title={c.exportPdfHint}
-      >
-        {c.exportPdf}
-      </a>
+      />
       {/*
         «هخده نص بس الكرت وتحطه على الشحنة» — the same run again, as cut-out
         cards rather than as a table.
@@ -338,15 +335,164 @@ export function ExportRange({
         is sending. `batchable` is already exactly that set.
       */}
       {batchable ? (
-        <a
-          href={`/admin/books/labels?${params.toString()}`}
-          target="_blank"
-          rel="noopener"
+        <PrintPicker
+          page="labels"
+          params={params}
+          stream={filters?.stream}
+          label={c.labelsButton}
+          hint={c.labelsHint}
           className="rounded-full border border-accent/40 bg-accent/10 px-3.5 py-1.5 text-[length:var(--fs-text-sm)] text-accent-text transition-colors duration-[160ms] ease-out hover:bg-accent/20"
-          title={c.labelsHint}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+type Term = 'first' | 'second';
+type Edition = 'general' | 'languages';
+
+/**
+ * «لما أضغط على PDF يسألني الأول: الكل ولا الترم الأول ولا الترم التاني،
+ * عربي ولا لغات» — the PDF and the shipping cards open behind two rows of
+ * tick boxes instead of straight away.
+ *
+ * Both boxes of a row ticked is «الكل» and adds nothing to the URL, so the
+ * default press opens exactly what it opened before. One box ticked becomes
+ * `term=` / `stream=`; none is not a choice, so «افتح» waits for one. The
+ * edition row starts from the screen's own «عربي / لغات» filter when one is
+ * on, because the sheet is the screen.
+ *
+ * `window.open` from the click itself, so the new tab is never blocked.
+ */
+function PrintPicker({
+  page,
+  params,
+  stream,
+  label,
+  hint,
+  className,
+}: {
+  page: 'print' | 'labels';
+  params: URLSearchParams;
+  stream?: string;
+  label: string;
+  hint: string;
+  className: string;
+}) {
+  const p = c.printPick;
+  const [open, setOpen] = useState(false);
+  const [terms, setTerms] = useState<Term[]>(['first', 'second']);
+  const [editions, setEditions] = useState<Edition[]>(
+    stream === 'general' || stream === 'languages' ? [stream] : ['general', 'languages'],
+  );
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const ready = terms.length > 0 && editions.length > 0;
+
+  function go(): void {
+    const query = new URLSearchParams(params);
+    if (terms.length === 1) query.set('term', terms[0]!);
+    if (editions.length === 1) query.set('stream', editions[0]!);
+    else query.delete('stream');
+    window.open(`/admin/books/${page}?${query.toString()}`, '_blank', 'noopener');
+    setOpen(false);
+  }
+
+  const toggle = <T extends string>(list: T[], value: T): T[] =>
+    list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+
+  const row = <T extends string>(
+    title: string,
+    options: Array<{ value: T; text: string }>,
+    picked: T[],
+    set: (next: T[]) => void,
+  ) => (
+    <fieldset className="flex flex-wrap items-center gap-2">
+      <legend className="mb-1.5 text-[length:var(--fs-text-xs)] font-semibold text-fg-muted">{title}</legend>
+      {options.map((option) => {
+        const on = picked.includes(option.value);
+        return (
+          <label
+            key={option.value}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[length:var(--fs-text-sm)] transition-colors duration-[160ms] ease-out ${
+              on ? 'border-accent bg-accent/12 text-fg' : 'border-line text-fg-muted hover:border-accent/40'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={on}
+              onChange={() => set(toggle(picked, option.value))}
+              className="size-4 accent-[var(--accent-cta)]"
+            />
+            {option.text}
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className={className}
+        title={hint}
+      >
+        {label}
+      </button>
+      {open ? (
+        <div
+          role="dialog"
+          aria-label={p.title}
+          className="absolute end-0 top-full z-30 mt-2 flex w-72 flex-col gap-3 rounded-xl border border-line bg-surface-2 p-4 shadow-lg"
         >
-          {c.labelsButton}
-        </a>
+          <p className="text-[length:var(--fs-text-sm)] font-semibold text-fg">{p.title}</p>
+          {row<Term>(
+            p.term,
+            [
+              { value: 'first', text: p.first },
+              { value: 'second', text: p.second },
+            ],
+            terms,
+            setTerms,
+          )}
+          {row<Edition>(
+            p.edition,
+            [
+              { value: 'general', text: p.general },
+              { value: 'languages', text: p.languages },
+            ],
+            editions,
+            setEditions,
+          )}
+          {!ready ? <p className="text-[length:var(--fs-text-xs)] text-danger">{p.needOne}</p> : null}
+          <button
+            type="button"
+            onClick={go}
+            disabled={!ready}
+            className="rounded-lg bg-accent px-3 py-2 text-[length:var(--fs-text-sm)] font-semibold text-accent-contrast transition-colors duration-[160ms] ease-out hover:bg-accent-hover disabled:opacity-50"
+          >
+            {p.open} — {label}
+          </button>
+        </div>
       ) : null}
     </div>
   );

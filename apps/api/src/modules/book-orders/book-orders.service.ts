@@ -287,6 +287,25 @@ function streamAndYearWhere(
 }
 
 /**
+ * The print picker's term filter — an ORDER matches when any of its lines is a
+ * book of that term, the same order-level rule `streamAndYearWhere` uses (a
+ * mixed parcel is one box, and every card carries each line's term).
+ *
+ * A course-page order whose line has no catalogue row counts as term 1: the
+ * course book is the term-1 book, the same fallback `packingList` prints.
+ */
+function termWhere(term: 'first' | 'second' | undefined): Prisma.BookOrderWhereInput {
+  if (term === undefined) return {};
+  if (term === 'second') return { items: { some: { book: { term: 'second' } } } };
+  return {
+    OR: [
+      { items: { some: { book: { term: 'first' } } } },
+      { courseId: { not: null }, items: { every: { bookId: null } } },
+    ],
+  };
+}
+
+/**
  * ONE ORDER, reduced to exactly what the header counts.
  *
  * Declared here rather than inlined in the select so `summariseOrders` below is
@@ -3817,11 +3836,19 @@ export class BookOrdersService {
        two answers: the run, and the parcels the run is missing. Written twice,
        the second would drift and «راجعتهم كلهم» would lift holds outside the
        range the admin is looking at. */
-    const packingWhere = {
+    /* ⚠️ Combined under ONE `AND`, never spread side by side: the search and
+       the term filter both answer with an `OR`, and stream/year and the range
+       both with an `AND` — spread into one object the later key REPLACED the
+       earlier, so a date range silently dropped «عربي/لغات» and «الصف» from
+       the very sheet that goes to the printer. */
+    const packingWhere: Prisma.BookOrderWhereInput = {
       ...liveOrDeletedWhere(status),
-      ...this.adminSearchWhere(query.q ?? ''),
-      ...streamAndYearWhere(query.stream, query.year),
-      ...(inRange ? { AND: [inRange] } : {}),
+      AND: [
+        this.adminSearchWhere(query.q ?? ''),
+        streamAndYearWhere(query.stream, query.year),
+        termWhere(query.term),
+        ...(inRange ? [inRange] : []),
+      ],
     };
 
     const rows = await this.prisma.bookOrder.findMany({

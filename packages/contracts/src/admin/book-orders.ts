@@ -114,6 +114,11 @@ export function bookOrderTermWord(term: 'first' | 'second' | 'full' | null | und
 export const AdminBookOrderStreamSchema = z.enum(['general', 'languages']);
 export type AdminBookOrderStream = z.infer<typeof AdminBookOrderStreamSchema>;
 
+/** «الترم الأول / التاني» as a print filter — `full` is not offered: a
+ *  whole-year book belongs to no single term's run. */
+export const AdminBookOrderTermSchema = z.enum(['first', 'second']);
+export type AdminBookOrderTerm = z.infer<typeof AdminBookOrderTermSchema>;
+
 export const AdminBookOrderQuerySchema = ListQuerySchema.extend({
   status: AdminBookOrderFilterSchema.optional(),
   sort: AdminBookOrderSortSchema.default('oldest'),
@@ -685,6 +690,10 @@ export const ExportBookOrdersQuerySchema = z
     to: z.iso.date().nullable().default(null),
     stream: AdminBookOrderStreamSchema.optional(),
     year: z.coerce.number().int().min(1).max(3).optional(),
+    /** Asked in the print picker («الكل / الترم الأول / الترم التاني») before
+     *  the PDF or the shipping cards open — a term-2 run goes to the printer
+     *  on its own day. Absent = both terms. */
+    term: AdminBookOrderTermSchema.optional(),
     q: z.string().trim().max(200).optional(),
   })
   .strict();
