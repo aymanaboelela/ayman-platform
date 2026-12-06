@@ -7469,6 +7469,14 @@ export const copy = {
       contents: 'الطلب فيه',
       addCta: 'إضافة نسخة {edition} للطلب',
     },
+    /** «كتب المنهج» on the landing page — `BooksShowcase`. */
+    show: {
+      newTerm: 'جديد · الترم التاني',
+      firstTermHint: 'كتاب لكل سنة — نسخة عربي ونسخة لغات',
+      from: 'من',
+      // A noun, not «اطلب/اختار»: an imperative is masculine (CLAUDE.md §7).
+      orderCta: 'الطلب من هنا',
+    },
     /**
      * The shelf a book with no subject sits under.
      *

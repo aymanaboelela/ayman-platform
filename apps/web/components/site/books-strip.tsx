@@ -4,6 +4,8 @@ import type { BookCard } from '@ayman/contracts/books';
 import { getBookCatalogOrEmpty } from '@/lib/books';
 import { CourseArt } from '@/components/course-art';
 import { formatEGP } from '@/lib/price';
+import { IS_AYMAN } from '@/lib/tenant';
+import { BooksShowcase } from './books-showcase';
 
 const c = copy.landing;
 
@@ -82,10 +84,23 @@ export async function BooksStrip({
 }: BooksStripProps = {}) {
   const catalog = await getBookCatalogOrEmpty();
 
-  const books: BookCard[] = catalog.shelves
+  const advertised: BookCard[] = catalog.shelves
     .flatMap((shelf) => [...shelf.first, ...shelf.second, ...shelf.full])
-    .filter((book) => book.showOnLanding)
-    .slice(0, limit);
+    .filter((book) => book.showOnLanding);
+
+  /* His stack draws the catalogue as the shop does — term-2 hero, term-1 year
+     tiles (`BooksShowcase`). Every advertised term book with a year goes in,
+     so `limit` does not apply: a year's two editions are ONE tile, and slicing
+     at four would cut a year in half. A catalogue with no such book falls
+     through to the plain strip. Other teachers keep the strip as is. */
+  if (IS_AYMAN) {
+    const grouped = advertised.filter((book) => book.year !== null && book.term !== 'full');
+    if (grouped.length > 0) {
+      return <BooksShowcase books={grouped} title={title} lead={lead} ctaLabel={ctaLabel} />;
+    }
+  }
+
+  const books = advertised.slice(0, limit);
 
   /* Nothing left to advertise renders NOTHING — the same answer an empty
      catalogue gets, and for the same reason. A shop where every book has been

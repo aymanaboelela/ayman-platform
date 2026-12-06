@@ -1426,6 +1426,11 @@
   --spot-hue: 185;
 }
 
+/* The year colour as TEXT keeps its contrast on the light theme too. */
+:root[data-theme='light'] .books-spot__title {
+  color: oklch(0.5 0.14 var(--spot-hue));
+}
+
 .books-spot__head {
   display: flex;
   align-items: center;
@@ -1771,4 +1776,407 @@
 
 .books-grid--pair {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* ============================================================================
+   «كتب المنهج» on his landing page — `BooksShowcase`.
+
+   The shop's per-year language on the front door: `--spot-hue` per year
+   (تانية orange, أولى teal), exactly as `.books-spot` sets it, so a student
+   who meets the package here recognises the same card on `/books`. Every card
+   is one link; nothing here moves on scroll (one-shot motion only — a
+   scroll-scrubbed reveal read as «غريب», see #778).
+
+   `--show-ink` is the year colour for TEXT: light on the dark page, dark on
+   the light one, so the heading keeps its contrast in both themes.
+   ============================================================================ */
+.books-show__hero,
+.books-show__side,
+.books-show__tile {
+  --spot-hue: 52;
+  --show-ink: oklch(0.8 0.13 var(--spot-hue));
+  --show-chip-bg: oklch(0.72 0.15 var(--spot-hue));
+  --show-chip-fg: oklch(0.2 0.03 var(--spot-hue));
+}
+
+.books-show__hero[data-year='1'],
+.books-show__side[data-year='1'],
+.books-show__tile[data-year='1'] {
+  --spot-hue: 185;
+}
+
+:root[data-theme='light'] .books-show__hero,
+:root[data-theme='light'] .books-show__side,
+:root[data-theme='light'] .books-show__tile {
+  --show-ink: oklch(0.5 0.14 var(--spot-hue));
+}
+
+.books-show__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-block-end: 2rem;
+}
+
+.books-show__head .site-lead {
+  max-width: 38rem;
+  margin-block-start: 0.5rem;
+}
+
+.books-show__all {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.books-show__term + .books-show__term {
+  margin-block-start: 2.75rem;
+}
+
+/* The term's label: a rule that runs to the far edge, like `.books-spot__head`. */
+.books-show__label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  font-size: 1.35rem;
+  font-weight: var(--fw-bold);
+  color: var(--site-fg);
+}
+
+.books-show__label small {
+  font-size: 0.875rem;
+  font-weight: var(--fw-medium);
+  color: var(--site-fg-2);
+}
+
+.books-show__label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--site-line);
+}
+
+.books-show__label-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: var(--r-full);
+  background: var(--site-accent-solid);
+  color: var(--site-on-accent);
+  font-size: 0.95rem;
+}
+
+/* ---- the new term: hero + side cards ------------------------------------ */
+.books-show__new {
+  display: grid;
+  gap: 1.25rem;
+}
+
+@media (min-width: 64rem) {
+  .books-show__new.has-side {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+.books-show__hero,
+.books-show__side,
+.books-show__tile {
+  position: relative;
+  display: grid;
+  gap: 1.5rem;
+  padding: 1.25rem;
+  border-radius: 1.5rem;
+  border: 1px solid oklch(0.62 0.14 var(--spot-hue) / 0.35);
+  background:
+    radial-gradient(120% 120% at 100% 0%, oklch(0.62 0.14 var(--spot-hue) / 0.2), transparent 60%),
+    var(--site-card);
+  box-shadow: 0 1.25rem 3rem oklch(0.62 0.14 var(--spot-hue) / 0.1);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    transform 0.25s var(--ease-out, ease),
+    border-color 0.25s,
+    box-shadow 0.25s;
+}
+
+.books-show__hero:hover,
+.books-show__side:hover,
+.books-show__tile:hover {
+  transform: translateY(-3px);
+  border-color: oklch(0.62 0.14 var(--spot-hue) / 0.7);
+  box-shadow: 0 1.5rem 3.5rem oklch(0.62 0.14 var(--spot-hue) / 0.2);
+}
+
+.books-show__hero:focus-visible,
+.books-show__side:focus-visible,
+.books-show__tile:focus-visible {
+  outline: 2px solid var(--show-ink);
+  outline-offset: 3px;
+}
+
+@media (min-width: 48rem) {
+  .books-show__hero {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    align-items: center;
+    padding: 1.75rem;
+    gap: 2rem;
+  }
+}
+
+.books-show__shot {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 4;
+  width: min(100%, 24rem);
+  justify-self: center;
+  border-radius: 1.1rem;
+  overflow: hidden;
+  background: var(--site-card-2);
+  box-shadow: var(--site-shadow-md);
+}
+
+.books-show__shot--side {
+  width: min(100%, 18rem);
+}
+
+.books-show__img {
+  object-fit: cover;
+  transition: transform 0.5s var(--ease-out, ease);
+}
+
+.books-show__hero:hover .books-show__img,
+.books-show__side:hover .books-show__img,
+.books-show__tile:hover .books-show__img {
+  transform: scale(1.04);
+}
+
+.books-show__body {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+}
+
+.books-show__year {
+  justify-self: start;
+  padding: 0.3rem 0.8rem;
+  border-radius: var(--r-full);
+  background: var(--show-chip-bg);
+  color: var(--show-chip-fg);
+  font-size: 0.85rem;
+  font-weight: var(--fw-bold);
+}
+
+.books-show__title {
+  font-size: clamp(1.9rem, 4vw, 2.75rem);
+  line-height: 1.1;
+  font-weight: var(--fw-bold);
+  color: var(--show-ink);
+}
+
+.books-show__title--side {
+  font-size: clamp(1.5rem, 3vw, 1.9rem);
+}
+
+.books-show__lead {
+  color: var(--site-fg-2);
+}
+
+/* «الباكدج فيه إيه» as chips — two columns from a tablet up. */
+.books-show__items {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0.25rem;
+}
+
+@media (min-width: 40rem) {
+  .books-show__items {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.books-show__items > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--site-line);
+  background: var(--site-card-2);
+  font-size: 0.9rem;
+  color: var(--site-fg);
+}
+
+.books-show__items > .is-free {
+  grid-column: 1 / -1;
+  border-color: oklch(0.65 0.14 150 / 0.45);
+  background: oklch(0.65 0.14 150 / 0.12);
+}
+
+.books-show__items em {
+  flex: none;
+  padding: 0.15rem 0.6rem;
+  border-radius: var(--r-full);
+  background: oklch(0.62 0.15 150);
+  color: oklch(0.98 0.01 150);
+  font-style: normal;
+  font-size: 0.75rem;
+  font-weight: var(--fw-bold);
+}
+
+.books-show__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-start: 0.25rem;
+}
+
+.books-show__price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 2rem;
+  font-weight: var(--fw-bold);
+  color: var(--site-fg);
+}
+
+.books-show__price small {
+  font-size: 0.9rem;
+  color: var(--site-fg-2);
+}
+
+.books-show__unit {
+  font-size: 1rem;
+  color: var(--site-fg-2);
+}
+
+.books-show__editions {
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+.books-show__edition {
+  padding: 0.25rem 0.7rem;
+  border-radius: var(--r-full);
+  border: 1px solid oklch(0.62 0.14 var(--spot-hue) / 0.45);
+  color: var(--show-ink);
+  font-size: 0.8rem;
+  font-weight: var(--fw-bold);
+}
+
+.books-show__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding-inline: 1.5rem;
+  border-radius: 0.9rem;
+  background: var(--show-chip-bg);
+  color: var(--show-chip-fg);
+  font-weight: var(--fw-bold);
+  transition: gap 0.2s;
+}
+
+.books-show__hero:hover .books-show__cta,
+.books-show__side:hover .books-show__cta,
+.books-show__tile:hover .books-show__cta {
+  gap: 0.85rem;
+}
+
+.books-show__cta--quiet {
+  min-height: 2.5rem;
+  padding-inline: 1rem;
+  font-size: 0.9rem;
+}
+
+/* ---- the term already on sale: one tile per year ------------------------ */
+.books-show__years {
+  display: grid;
+  gap: 1.25rem;
+}
+
+@media (min-width: 48rem) {
+  .books-show__years {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.books-show__tile {
+  gap: 1rem;
+}
+
+.books-show__tile-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.books-show__tile-term {
+  font-weight: var(--fw-bold);
+  color: var(--site-fg-2);
+}
+
+/* The two editions side by side, each cover labelled with its edition. */
+.books-show__covers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.books-show__cover {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+
+.books-show__cover-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: var(--site-card-2);
+  box-shadow: var(--site-shadow-md);
+}
+
+.books-show__cover-tag {
+  padding: 0.2rem 0.75rem;
+  border-radius: var(--r-full);
+  background: oklch(0.62 0.14 var(--spot-hue) / 0.16);
+  color: var(--show-ink);
+  font-size: 0.85rem;
+  font-weight: var(--fw-bold);
+}
+
+.books-show__tile-title {
+  font-size: 1.2rem;
+  font-weight: var(--fw-bold);
+  color: var(--site-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .books-show__hero,
+  .books-show__side,
+  .books-show__tile,
+  .books-show__img,
+  .books-show__cta {
+    transition: none;
+  }
+
+  .books-show__hero:hover,
+  .books-show__side:hover,
+  .books-show__tile:hover,
+  .books-show__hero:hover .books-show__img,
+  .books-show__side:hover .books-show__img,
+  .books-show__tile:hover .books-show__img {
+    transform: none;
+  }
 }

@@ -8,6 +8,16 @@ import { formatCopy } from '@ayman/contracts/format';
 import { MAX_BOOK_QUANTITY, type BookCard } from '@ayman/contracts/books';
 import { mediaUrl } from '@ayman/ui/branding';
 import { formatEGP } from '@/lib/price';
+import {
+  contentLines,
+  editionName,
+  groupByTermYear,
+  isFreeLine,
+  isLanguages,
+  sharedHeading,
+  termName as termLabel,
+  yearName,
+} from './book-groups';
 
 const c = copy.books.spot;
 
@@ -39,62 +49,22 @@ export function BooksTermSpotlight({
   quantities: Record<string, number>;
   onSetQuantity: (bookId: string, next: number) => void;
 }) {
-  /* The new term first, then the one already on sale: «الترم التاني» is the
-     headline, and the term-1 books follow in the SAME big card so the page
-     reads as one shop, not a hero stuck on top of a different store. Inside a
-     term, تانية before أولى: it is the year that buys more. */
-  const groups = (['second', 'first'] as const).flatMap((term) =>
-    [...new Set(books.filter((book) => book.term === term).map((book) => book.year))]
-      .filter((year): year is number => year !== null)
-      .sort((a, b) => b - a)
-      .map((year) => ({ term, year })),
-  );
+  const groups = groupByTermYear(books);
 
   return (
     <div className="books-spots">
-      {groups.map(({ term, year }) => (
+      {groups.map(({ term, year, editions }) => (
         <YearSpot
           key={`${term}-${year}`}
           term={term}
           year={year}
-          editions={books
-            .filter((book) => book.term === term && book.year === year)
-            // عربي before لغات, whatever order the admin sorted them in.
-            .sort((a, b) => Number(isLanguages(a)) - Number(isLanguages(b)))}
+          editions={editions}
           quantities={quantities}
           onSetQuantity={onSetQuantity}
         />
       ))}
     </div>
   );
-}
-
-/** A لغات-only edition. A book flagged for both streams is not «لغات». */
-function isLanguages(book: BookCard): boolean {
-  return book.forLanguages && !book.forGeneral;
-}
-
-function yearName(year: number): string {
-  return (copy.catalog.yearChip[year as 1 | 2 | 3] ?? copy.catalog.yearChip[3]).alt;
-}
-
-/**
- * The card's heading, shared by its editions. The term-2 rows are titled
- * «باكدج الترم التاني — تانية بكالوريا عربي» and split cleanly on « — »; the
- * term-1 rows predate that and read «كتاب أولى بكالوريا برمجة عربي», so the
- * heading is the words every edition's title starts with — never the
- * edition's own «عربي»/«لغات», which is the picker's job.
- */
-function sharedHeading(editions: readonly BookCard[]): string {
-  const heads = editions.map((book) => book.titleAr.split(' — ')[0] ?? book.titleAr);
-  const [first, ...rest] = heads.map((head) => head.split(' '));
-  if (!first) return '';
-  const shared: string[] = [];
-  for (const [i, word] of first.entries()) {
-    if (!rest.every((words) => words[i] === word)) break;
-    shared.push(word);
-  }
-  return shared.length > 0 ? shared.join(' ') : first.join(' ');
 }
 
 function YearSpot({
@@ -121,12 +91,8 @@ function YearSpot({
   const quantity = quantities[book.id] ?? 0;
   const [, ...restOfTitle] = book.titleAr.split(' — ');
   const heading = sharedHeading(editions);
-  const termName = term === 'second' ? copy.books.termSecond : copy.books.termFirst;
-  const items = (book.descriptionAr ?? '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const editionName = (edition: BookCard) => (isLanguages(edition) ? c.languages : c.arabic);
+  const termName = termLabel(term);
+  const items = contentLines(book);
 
   return (
     <section
@@ -225,7 +191,7 @@ function YearSpot({
             <ul className="books-spot__items" aria-label={c.contents}>
               {items.map((item) => {
                 // The QR bank is the free extra — the one line that gets its own colour.
-                const free = /QR/i.test(item);
+                const free = isFreeLine(item);
                 return (
                   <li key={item} className={free ? 'is-free' : undefined}>
                     <span>{item}</span>

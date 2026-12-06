@@ -46,7 +46,9 @@ function book(n: number, overrides: Partial<BookCard> = {}): BookCard {
     comparePriceCents: null,
     pageCount: null,
     term: 'first',
-    year: 2,
+    /* `null`: a term book WITH a year is drawn by `BooksShowcase` on his stack
+       (the last block in this file); everything above is the plain strip. */
+    year: null,
     inStock: true,
     forGeneral: true,
     forLanguages: true,
@@ -121,5 +123,59 @@ describe('BooksStrip', () => {
     );
 
     expect(container.innerHTML).toBe('');
+  });
+});
+
+/**
+ * «دي عاوزين نظبط بقى الشكل كامل» — on his stack the landing draws term books
+ * the way `/books` does: the new term as a hero, the term on sale as one tile
+ * per year with both editions inside it.
+ */
+describe('BooksStrip — the showcase', () => {
+  const pack = (n: number, languages: boolean) =>
+    book(n, {
+      slug: `pack-${n}`,
+      titleAr: `باكدج الترم التاني — تانية بكالوريا ${languages ? 'لغات' : 'عربي'}`,
+      term: 'second',
+      year: 2,
+      forGeneral: !languages,
+      forLanguages: languages,
+      priceCents: 38000,
+      descriptionAr: 'كتاب الشرح\nQR لأصعب الأسئلة',
+    });
+  const term1 = (n: number, languages: boolean) =>
+    book(n, {
+      slug: `y1-${n}`,
+      titleAr: `كتاب أولى بكالوريا برمجة ${languages ? 'لغات' : 'عربي'}`,
+      year: 1,
+      forGeneral: !languages,
+      forLanguages: languages,
+      priceCents: 15000,
+    });
+
+  it('puts the new term on top and gives each year of the old one a single tile', async () => {
+    getBookCatalogOrEmpty.mockResolvedValue(
+      catalogOf(term1(1, false), term1(2, true), pack(3, false), pack(4, true)),
+    );
+    const { container } = render(await BooksStrip({ limit: 1 }));
+
+    // `limit` does not cut a year's editions apart.
+    expect(container.querySelectorAll('.books-show__hero')).toHaveLength(1);
+    expect(container.querySelectorAll('.books-show__tile')).toHaveLength(1);
+    expect(container.querySelectorAll('.books-show__cover')).toHaveLength(2);
+
+    const hero = container.querySelector('.books-show__hero')!;
+    expect(hero.getAttribute('href')).toBe('/books#book-pack-3');
+    expect(hero.textContent).toContain('باكدج الترم التاني');
+    expect(hero.querySelector('.is-free')).toBeTruthy();
+    // The hero comes before the tile in the page.
+    const order = [...container.querySelectorAll('.books-show__hero, .books-show__tile')].map(
+      (el) => el.className,
+    );
+    expect(order[0]).toContain('books-show__hero');
+
+    const tile = container.querySelector('.books-show__tile')!;
+    expect(tile.querySelector('.books-show__tile-title')?.textContent).toBe('كتاب أولى بكالوريا برمجة');
+    expect(screen.queryByText('كتاب رقم 1')).toBeNull();
   });
 });
