@@ -7475,6 +7475,7 @@ export const copy = {
        cover. */
     spot: {
       kicker: 'جديد · الترم التاني',
+      kickerFirst: 'كتاب الترم الأول · {year}',
       edition: 'النسخة',
       arabic: 'عربي',
       arabicHint: 'الكتب بالعربي',
