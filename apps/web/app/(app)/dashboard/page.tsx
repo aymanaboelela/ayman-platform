@@ -38,7 +38,7 @@ import { ExamCountdownBand } from '@/components/dashboard/exam-countdown-band';
 import { ExamsSection } from '@/components/dashboard/exams-section';
 import { MonthlyExamsSection } from '@/components/dashboard/monthly-exams-section';
 import { MonthNewsBand } from '@/components/dashboard/month-news-band';
-import { BooksSection } from '@/components/dashboard/books-section';
+import { BooksSection, homeBooks } from '@/components/dashboard/books-section';
 import { MyBookOrdersSection } from '@/components/dashboard/my-book-orders-section';
 import { MasteryCard } from '@/components/dashboard/mastery-card';
 import { PendingExamsCard } from '@/components/dashboard/pending-exams-card';
@@ -400,9 +400,10 @@ export default async function DashboardPage() {
     <>
       <MyBookOrdersSection orders={homeBookOrders} supportHref={supportHref} covers={bookCovers} />
       <BooksSection
-        books={bookCatalog.shelves
-          .flatMap((shelf) => [...shelf.first, ...shelf.second, ...shelf.full])
-          .slice(0, 6)}
+        books={homeBooks(
+          bookCatalog.shelves.flatMap((shelf) => [...shelf.first, ...shelf.second, ...shelf.full]),
+          me.profile?.year ?? null,
+        ).slice(0, 6)}
       />
     </>
   );

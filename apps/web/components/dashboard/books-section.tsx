@@ -3,6 +3,7 @@ import { copy } from '@ayman/contracts';
 import type { BookCard } from '@ayman/contracts/books';
 import { CourseArt } from '@/components/course-art';
 import { formatEGP } from '@/lib/price';
+import { IS_AYMAN } from '@/lib/tenant';
 
 const c = copy.dashboard;
 
@@ -59,6 +60,24 @@ const c = copy.dashboard;
  * Renders nothing. A student whose shop has no stock this week should see the
  * page they saw last week, not a heading standing over an apology.
  */
+/**
+ * The order the home shows books in.
+ *
+ * His stack: the new «الترم التاني» titles lead — the student's OWN year first,
+ * عربي before لغات — so the two featured cards are the two editions of the
+ * book this student is actually going to buy, not whatever the catalogue
+ * happened to sort first. Every other stack keeps the catalogue order.
+ */
+export function homeBooks(books: readonly BookCard[], studentYear: number | null): BookCard[] {
+  if (!IS_AYMAN) return [...books];
+  const rank = (book: BookCard) =>
+    (book.term === 'second' ? 0 : 4) +
+    (studentYear !== null && book.year === studentYear ? 0 : 2) +
+    (book.forLanguages && !book.forGeneral ? 1 : 0);
+  // `sort` is stable, so books of equal rank keep the catalogue's order.
+  return [...books].sort((a, b) => rank(a) - rank(b));
+}
+
 export function BooksSection({ books }: { books: readonly BookCard[] }) {
   if (books.length === 0) return null;
 
@@ -98,6 +117,26 @@ export function BooksSection({ books }: { books: readonly BookCard[] }) {
               </span>
 
               <span className="flex min-w-0 flex-1 flex-col">
+                {IS_AYMAN ? (
+                  /* «عربي ولا لغات، أولى ولا تانية» before the title: the two
+                     featured cards are often the two editions of one book, and
+                     the title alone barely tells them apart. */
+                  <span className="mb-1 flex flex-wrap gap-1.5">
+                    {book.term === 'second' ? (
+                      <span className="chip chip--accent">{copy.books.spot.kicker}</span>
+                    ) : null}
+                    {book.year !== null ? (
+                      <span className="chip">
+                        {(copy.catalog.yearChip[book.year as 1 | 2 | 3] ?? copy.catalog.yearChip[3]).alt}
+                      </span>
+                    ) : null}
+                    {book.forGeneral !== book.forLanguages ? (
+                      <span className="chip">
+                        {book.forLanguages ? copy.books.spot.languages : copy.books.spot.arabic}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
                 <span className="line-clamp-2 text-[length:var(--fs-text-base)] font-[var(--fw-medium)] text-fg">
                   {book.titleAr}
                 </span>

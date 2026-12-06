@@ -24,6 +24,8 @@ import {
 import { CourseArt } from '@/components/course-art';
 import { StreamBadge } from '@/components/stream-badge';
 import { BookOrderPanel } from '@/components/site/book-order-panel';
+import { BooksTermSpotlight } from '@/components/site/books-term-spotlight';
+import { IS_AYMAN } from '@/lib/tenant';
 import { apiGet } from '@/lib/api';
 import { subjectArt } from '@/lib/subject-art';
 import { formatEGP } from '@/lib/price';
@@ -204,6 +206,27 @@ export function BooksShop({
 
   const bookCount = lines.reduce((sum, line) => sum + line.quantity, 0);
 
+  /*
+   * «الترم التاني» leaves the shelf for its own hero cards at the top — his
+   * stack only. Every active second-term book with a year goes up there, and
+   * the shelves below are drawn WITHOUT them so no book is on the page twice.
+   * Other teachers keep the plain shelves exactly as before.
+   */
+  const spotlight = useMemo(
+    () =>
+      IS_AYMAN
+        ? catalog.shelves.flatMap((shelf) => shelf.second.filter((book) => book.year !== null))
+        : [],
+    [catalog],
+  );
+  const shelves = useMemo(() => {
+    if (spotlight.length === 0) return catalog.shelves;
+    const lifted = new Set(spotlight.map((book) => book.id));
+    return catalog.shelves
+      .map((shelf) => ({ ...shelf, second: shelf.second.filter((book) => !lifted.has(book.id)) }))
+      .filter((shelf) => shelf.first.length + shelf.second.length + shelf.full.length > 0);
+  }, [catalog, spotlight]);
+
   function setQuantity(bookId: string, next: number) {
     setQuantities((current) => {
       /* A quantity of 0 REMOVES the key rather than storing a zero. The cart
@@ -286,7 +309,14 @@ export function BooksShop({
       <div className="site-shell books-shelves">
         <div className="books-layout">
           <div className="books-shelves">
-            {catalog.shelves.map((shelf) => (
+            {spotlight.length > 0 ? (
+              <BooksTermSpotlight
+                books={spotlight}
+                quantities={quantities}
+                onSetQuantity={setQuantity}
+              />
+            ) : null}
+            {shelves.map((shelf) => (
               <Shelf
                 key={shelf.subjectId ?? 'general'}
                 shelf={shelf}
@@ -484,29 +514,68 @@ function Shelf({
           /* A term with nothing in it renders no band at all — same rule the API
              applies to a subject with no books, one level down. */
           if (inTerm.length === 0) return null;
+          // Grouped only when every book in the band has a year and there is
+          // more than one of them — a single-year band gains nothing from it.
+          const byYear =
+            IS_AYMAN && inTerm.every((book) => book.year !== null) && yearsOf(inTerm).length > 1;
           return (
             <div key={key} className="books-term">
               <h3 className="books-term__label">
                 {label}
                 <span className="books-term__count">{inTerm.length}</span>
               </h3>
-              <div className="books-grid">
-                {inTerm.map((book) => (
-                  <BookTile
-                    key={book.id}
-                    book={book}
-                    subjectNameAr={shelf.subjectNameAr}
-                    quantity={quantities[book.id] ?? 0}
-                    onSetQuantity={onSetQuantity}
-                  />
-                ))}
-              </div>
+              {byYear ? (
+                /* His stack: «تانية جنب بعض والأولى جنب بعض» — one group per
+                   year inside the band, side by side on a wide screen, so the
+                   عربي and لغات editions of one year sit together. */
+                <div className="books-years">
+                  {yearsOf(inTerm).map((year) => (
+                    <div key={year} className="books-year" data-year={year}>
+                      <p className="books-year__label">
+                        {(copy.catalog.yearChip[year as 1 | 2 | 3] ?? copy.catalog.yearChip[3]).alt}
+                      </p>
+                      <div className="books-grid books-grid--pair">
+                        {inTerm
+                          .filter((book) => book.year === year)
+                          .map((book) => (
+                            <BookTile
+                              key={book.id}
+                              book={book}
+                              subjectNameAr={shelf.subjectNameAr}
+                              quantity={quantities[book.id] ?? 0}
+                              onSetQuantity={onSetQuantity}
+                            />
+                          ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="books-grid">
+                  {inTerm.map((book) => (
+                    <BookTile
+                      key={book.id}
+                      book={book}
+                      subjectNameAr={shelf.subjectNameAr}
+                      quantity={quantities[book.id] ?? 0}
+                      onSetQuantity={onSetQuantity}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
       </div>
     </section>
   );
+}
+
+/** The distinct years in a band, تانية first — the order the hero cards use. */
+function yearsOf(books: readonly BookCard[]): number[] {
+  return [...new Set(books.map((book) => book.year))]
+    .filter((year): year is number => year !== null)
+    .sort((a, b) => b - a);
 }
 
 function BookTile({
