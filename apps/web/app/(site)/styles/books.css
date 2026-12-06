@@ -138,6 +138,28 @@
  * would put each name a screen away from its price. There — and only where the
  * card itself is that wide — the zones become three tiles.
  */
+/* Delivery free everywhere — the zone card collapses to this one line. */
+.books-ship-free {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--r-full);
+  border: 1px solid color-mix(in oklch, var(--site-accent-solid), transparent 60%);
+  background: color-mix(in oklch, var(--site-accent-solid), transparent 88%);
+  color: var(--site-fg);
+  font-size: 0.9rem;
+  font-weight: var(--fw-bold);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+
+.books-ship-free svg {
+  flex: none;
+  color: var(--site-accent-solid);
+}
+
 .books-ship {
   container-type: inline-size;
   position: relative;

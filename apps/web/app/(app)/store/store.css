@@ -76,7 +76,8 @@
 
 /* The shipping card sits directly above the shop here (the marketing page
    puts it in the hero instead), so it owes the shelves the gap. */
-.store-surface .books-ship {
+.store-surface .books-ship,
+.store-surface .books-ship-free {
   margin-block-end: var(--s-24);
 }
 

@@ -802,8 +802,20 @@ export function BooksShippingChip({ rates }: { rates: BookShippingRates }) {
     { key: 'far', label: c.shippingZoneFar, cents: rates.far },
   ] as const;
 
+  /* Free everywhere → no card at all, one slim line. «شيل دي، التوصيل
+     مجاني»: a panel built to explain three zone prices has nothing left to
+     explain, but the student must still read that delivery costs nothing. */
+  if (free) {
+    return (
+      <p className="books-ship-free">
+        <Truck size={18} aria-hidden="true" />
+        <span>{c.shippingFreeOnce}</span>
+      </p>
+    );
+  }
+
   return (
-    <div className={`books-ship${free ? ' books-ship--free' : ''}`}>
+    <div className="books-ship">
       <div className="books-ship__head">
         <span className="books-ship__icon" aria-hidden="true">
           <Truck size={20} />
