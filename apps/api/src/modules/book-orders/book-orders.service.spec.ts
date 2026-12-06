@@ -3366,6 +3366,26 @@ describe('BookOrdersService', () => {
       expect(label?.items[0]?.term).toBe('الترم الأول');
     });
 
+    it('filters the run by term, and keeps every other filter when a date range is set', async () => {
+      await paidOrder(studentId, {
+        items: [{ bookId: languagesBook, quantity: 1 }],
+        fullName: 'زبون ترم',
+        phone: '01055500002',
+      });
+      const names = async (extra: Partial<Parameters<typeof service.packingList>[0]>) =>
+        (await service.packingList({ status: 'paid', from: null, to: null, q: 'زبون ترم', ...extra })).groups
+          .flatMap((group) => group.lines)
+          .map((line) => line.fullName);
+
+      // `languagesBook` is a term-1 book.
+      expect(await names({ term: 'first' })).toContain('زبون ترم');
+      expect(await names({ term: 'second' })).not.toContain('زبون ترم');
+      /* A date range used to REPLACE the stream filter (both were spread as
+         `AND`), so «عربي» plus a range printed the لغات orders too. */
+      const today = new Date().toISOString().slice(0, 10);
+      expect(await names({ stream: 'general', from: '2020-01-01', to: today })).not.toContain('زبون ترم');
+    });
+
     /** The fallback: a course-book line has no `bookId` when the course's book
      *  was never mirrored into the catalogue, and the course's own pair is
      *  still the right answer for it. */

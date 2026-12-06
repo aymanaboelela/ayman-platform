@@ -9,6 +9,7 @@ import { egyptianPhoneForLabel } from '@ayman/contracts/phone';
 import {
   AdminBookOrderFilterSchema,
   AdminBookOrderStreamSchema,
+  AdminBookOrderTermSchema,
   PackingListSchema,
   bookOrderYearWord,
   type PackingLabel,
@@ -251,6 +252,7 @@ export default async function BookOrderLabelsPage({
      default run rather than an error page. */
   const status = AdminBookOrderFilterSchema.catch('paid').parse(one('status'));
   const stream = AdminBookOrderStreamSchema.safeParse(one('stream')).data;
+  const term = AdminBookOrderTermSchema.safeParse(one('term')).data;
   const year = YearFilterSchema.safeParse(one('year')).data;
   const from = one('from');
   const to = one('to');
@@ -260,6 +262,7 @@ export default async function BookOrderLabelsPage({
   if (from) listQuery.set('from', from);
   if (to) listQuery.set('to', to);
   if (stream) listQuery.set('stream', stream);
+  if (term) listQuery.set('term', term);
   if (year !== undefined) listQuery.set('year', String(year));
   if (query) listQuery.set('q', query);
 
