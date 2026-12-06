@@ -583,6 +583,13 @@ const admin = {
     coverHint: 'بتظهر فوق كارت الترم في صفحة الاشتراك. أحسن مقاس ١٢٠٠ × ٦٠٠. لو مفيش صورة، الكارت بيظهر من غيرها.',
     subtitleLabel: 'السطر اللي تحت اسم الترم',
     subtitlePlaceholder: 'مثلًا: الوحدات ١ – ٤ + مراجعة الترم الأول',
+    /** «يظهر للمشتركين» — off = the term still sells on the public page, but
+     *  a student already in the course doesn't get it offered from inside. */
+    offerToEnrolledLabel: 'يظهر للمشتركين من جوه',
+    offerToEnrolledHint:
+      'لو مقفول: الترم بيتباع عادي من صفحة الكورس برّه، بس الطالب المشترك مش هيشوف شهوره في «شهور جديدة اتفتحت» ولا جوه الكورس لحد ما تفتحه.',
+    offerShown: 'شهور الترم بقت بتظهر للمشتركين.',
+    offerHidden: 'شهور الترم اتخفت من المشتركين — لسه بتتباع من برّه.',
     reopened: 'اتفتح الترم تاني للاشتراك.',
     actionFailed: 'حصل خطأ، حاول تاني',
     /** The section editor's own "which term" dropdown. */

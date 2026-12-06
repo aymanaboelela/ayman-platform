@@ -710,7 +710,7 @@ export class DashboardService {
           title: true,
           priceCents: true,
           // The band groups a split course's months under their term.
-          term: { select: { id: true, title: true } },
+          term: { select: { id: true, title: true, offerToEnrolled: true } },
           _count: {
             select: { lessons: { where: { lesson: { isPublished: true, kind: { not: 'quiz' } } } } },
           },
@@ -732,7 +732,13 @@ export class DashboardService {
       // موجودة بالتأكيد: الفلتر فوق رفض أي كورس مالوش قطعة.
       const slice = slices.get(course.id) as Extract<MonthSlice, { everything: false }>;
       const months = openMonths
-        .filter((month) => month.courseId === course.id && !slice.monthIds.has(month.id))
+        .filter(
+          (month) =>
+            month.courseId === course.id &&
+            !slice.monthIds.has(month.id) &&
+            // «يظهر للمشتركين» off: on sale outside, not offered from inside.
+            month.term?.offerToEnrolled !== false,
+        )
         .map((month) => ({
           id: month.id,
           title: month.title,

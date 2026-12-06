@@ -657,6 +657,23 @@ describe('DashboardService', () => {
       expect(() => DashboardSchema.parse(dashboard)).not.toThrow();
     });
 
+    /* «يظهر للمشتركين» مقفول على الترم: الشهر بيتباع برّه بس مايتعرضش هنا. */
+    it('hides an open month whose term is not offered to enrolled students', async () => {
+      const term = await prisma.courseTerm.create({
+        data: { courseId, title: 'الترم التاني', position: 99, offerToEnrolled: false },
+      });
+      await prisma.courseMonth.update({ where: { id: monthTwoId }, data: { termId: term.id } });
+      await prisma.accessGrant.create({
+        data: { userId, scope: 'course_month', courseId, monthId: monthOneId, source: 'purchase' },
+      });
+      try {
+        expect((await service.forUser(userId)).monthOffers).toEqual([]);
+      } finally {
+        await prisma.courseMonth.update({ where: { id: monthTwoId }, data: { termId: null } });
+        await prisma.courseTerm.delete({ where: { id: term.id } });
+      }
+    });
+
     /* المطلوب بالنص: «لو اشترك ترم أو ٣ شهور مش هتظهره من الآخر» — وده وهو
        **شغّال**؛ اللي خلص كيس تاني تحت. */
     it('says nothing to a LIVE subscription that already opens every month', async () => {

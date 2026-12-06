@@ -326,6 +326,22 @@ describe('PlayerService', () => {
         expect(() => CourseOutlineSchema.parse(outline)).not.toThrow();
       });
 
+      it('does not offer a month whose term is hidden from enrolled students', async () => {
+        const term = await prisma.courseTerm.create({
+          data: { courseId, title: 'الترم التاني', position: 99, offerToEnrolled: false },
+        });
+        await prisma.courseMonth.update({ where: { id: monthTwoId }, data: { termId: term.id } });
+        await prisma.accessGrant.create({
+          data: { userId, scope: 'course_month', courseId, monthId: monthOneId, source: 'purchase' },
+        });
+        try {
+          expect((await service.outline(userId, courseSlug)).monthOffer).toBeNull();
+        } finally {
+          await prisma.courseMonth.update({ where: { id: monthTwoId }, data: { termId: null } });
+          await prisma.courseTerm.delete({ where: { id: term.id } });
+        }
+      });
+
       it('offers nothing to a subscription that already opens every month', async () => {
         await prisma.accessGrant.create({
           data: { userId, scope: 'course', courseId, source: 'admin' },

@@ -224,6 +224,48 @@ function TermCardFields({ courseId, term }: { courseId: string; term: Term }) {
   );
 }
 
+/**
+ * «يظهر للمشتركين» — its own line under the row, not inside «شكل الكارت»:
+ * it decides who is offered the term at all, which is not a looks setting
+ * and must be visible without opening anything.
+ */
+function TermOfferToggle({ courseId, term }: { courseId: string; term: Term }) {
+  const router = useRouter();
+  const id = useId();
+  const hintId = useId();
+  const [pending, setPending] = useState(false);
+
+  async function save(offerToEnrolled: boolean) {
+    setPending(true);
+    const result = await updateTermAction(courseId, term.id, { offerToEnrolled });
+    setPending(false);
+    if (!result.ok) {
+      toast.error(c.actionFailed);
+      return;
+    }
+    toast.success(offerToEnrolled ? c.offerShown : c.offerHidden);
+    router.refresh();
+  }
+
+  return (
+    <div className="term-row__offer">
+      <Switch
+        id={id}
+        checked={term.offerToEnrolled}
+        disabled={pending}
+        onCheckedChange={(checked) => void save(checked)}
+        aria-describedby={hintId}
+      />
+      <div className="min-w-0">
+        <Label htmlFor={id}>{c.offerToEnrolledLabel}</Label>
+        <p id={hintId} className="term-row__offer-hint">
+          {c.offerToEnrolledHint}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function TermRow({ courseId, term }: { courseId: string; term: Term }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -279,6 +321,7 @@ function TermRow({ courseId, term }: { courseId: string; term: Term }) {
         }}
         aria-label={`${c.toggleLabel} — ${term.title}`}
       />
+      <TermOfferToggle courseId={courseId} term={term} />
       <button
         type="button"
         className="term-row__card-toggle"

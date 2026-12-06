@@ -419,6 +419,8 @@ const termWritableShape = {
   /** «صورة الترم» — a storage key, same rule as `CourseSection.coverKey`;
    *  `null` removes the picture. */
   coverKey: z.string().max(255).nullable().default(null),
+  /** «يظهر للمشتركين» — see `CourseTerm.offerToEnrolled`. */
+  offerToEnrolled: z.boolean().default(true),
 };
 
 export const TermCreateSchema = z.object(termWritableShape).strict();
@@ -446,6 +448,7 @@ export const CourseTermSchema = z.object({
   /** Defaulted for the same reason as `salePriceCents`. */
   subtitle: z.string().nullable().default(null),
   coverKey: z.string().nullable().default(null),
+  offerToEnrolled: z.boolean().default(true),
 });
 export type CourseTerm = z.infer<typeof CourseTermSchema>;
 
