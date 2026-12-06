@@ -121,7 +121,11 @@ export default async function BooksPage() {
             everywhere it becomes a different sentence entirely, and only the
             numbers can decide that. See `copy.books.shippingHeadline`.
           */}
-          <BooksShippingChip rates={catalog.shippingRates} />
+          {/* Not on the fallback (`total === 0`): `next build` has no API,
+              so the build's cached catalogue carries the DEFAULT zone rates,
+              and «٨٠ · ١٠٠ · ١٥٠» stayed on this page well after a deploy
+              on a stack whose delivery is free. No card beats a wrong one. */}
+          {catalog.total > 0 ? <BooksShippingChip rates={catalog.shippingRates} /> : null}
         </div>
       </section>
 
