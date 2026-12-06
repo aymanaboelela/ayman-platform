@@ -412,7 +412,6 @@ export const copy = {
     /** «كود الكورس» — where a code bought on WhatsApp gets typed in. */
     unlockCodes: 'كود الكورس',
     wallet: 'المحفظة',
-    devices: 'أجهزتي',
     account: 'الحساب',
     accountMenu: 'قائمة الحساب',
     /**
@@ -1051,9 +1050,12 @@ export const copy = {
        * separate pieces of code that ask the same question — see
        * `auth/device-limit.ts`.
        *
-       * Names the way out first, because there is one and it does not need
-       * anybody's help: «أجهزتي» in the settings closes a device and frees the
-       * slot immediately.
+       * The way out goes through the instructor, on purpose: a student who
+       * could free their own slot («أجهزتي», or signing out) walked straight
+       * around the limit, so only an operator frees one now
+       * (`apps/api/src/modules/sessions/device-hold.ts`). The form attaches
+       * the WhatsApp link under this. Nominal, never an imperative — the
+       * platform does not ask boy or girl, and «ابعت» would.
        *
        * No number in it: the limit is per account now (`users.max_devices`,
        * set from the student's admin page), so «جهازين» would be false for
@@ -1061,7 +1063,7 @@ export const copy = {
        */
       loginDeviceLimit: 'الحساب مفتوح على كل الأجهزة المسموح بيها خلاص، ومش بنسمح بأكتر من كده.',
       loginDeviceLimitAction:
-        'من «أجهزتي» في الإعدادات، أي جهاز يتقفل والمكان يفضى على طول.',
+        'تفضية مكان لجهاز جديد بتتم من عندنا — رسالة على الواتساب من اللينك اللي تحت وبنظبطها.',
     },
   },
   /**
@@ -1456,30 +1458,15 @@ export const copy = {
     heading: 'الشكل اللي بنبني بيه',
   },
   settings: {
+    /**
+     * The two row labels the student's admin record still reads
+     * (`admin/students/[userId]/devices-section.tsx`). The student's own
+     * «أجهزتي» page and its strings are gone — freeing a device slot is the
+     * operator's job only (`apps/api/src/modules/sessions/device-hold.ts`).
+     */
     devices: {
-      title: 'أجهزتي',
-      subtitle: 'الأجهزة اللي حسابك مفتوح عليها دلوقتي. لو فيه جهاز مش بتاعك، اقفله من هنا.',
-      current: 'الجهاز الحالي',
       loggedInAt: 'دخل في',
       lastSeenAt: 'آخر نشاط',
-      revoke: 'قفل الجهاز',
-      revokePending: 'جارٍ القفل…',
-      revokeCurrentConfirm: 'ده الجهاز اللي إنت عليه دلوقتي — لو قفلته هيتسجّل خروجك فورًا. تمام؟',
-      revokeError: 'مقدرناش نقفل الجهاز. نحاول تاني.',
-      empty: 'مفيش أجهزة مفتوحة دلوقتي',
-      /**
-       * The limit, stated on the screen that can do something about it.
-       *
-       * A student who meets the gate on the login page is told the number and
-       * pointed here; arriving to a list with no mention of a limit would read
-       * as the two screens disagreeing. «قفل» is the noun, not the imperative
-       * — the platform never asks whether a student is a boy or a girl, so the
-       * copy does not inflect.
-       *
-       * No number, for the same reason as `loginDeviceLimit`: the instructor
-       * can raise one account's limit, and this screen does not know it.
-       */
-      limitNote: 'الحساب بيفتح على عدد محدود من الأجهزة — قفل أي جهاز هنا بيفضّي مكان لواحد جديد.',
     },
   },
   home: {
@@ -5274,9 +5261,6 @@ export const copy = {
     /** `{score}` is a percentage. */
     activityQuiz: 'امتحان بدرجة {score}%',
     activityAttemptNo: 'المحاولة {n}',
-    // ── devices ────────────────────────────────────────────────────────
-    devicesTitle: 'أجهزتك',
-    devicesSubtitle: 'لو فيه جهاز مش بتاعك، اقفله من هنا.',
     /** Under «تغيير كلمة السر» on `/profile`, only where «نسيت كلمة السر» is
      *  open on the stack. The form's own sentences are `adminAccount.password`
      *  — none of them names who is changing it. */
@@ -5751,7 +5735,6 @@ export const copy = {
         orders: 'طلبات الكتب',
         playground: 'تجربة الكود',
         profile: 'بياناتي',
-        devices: 'أجهزتي',
         /* ── الدخول ───────────────────────────────────────────────────── */
         login: 'تسجيل الدخول',
         register: 'حساب جديد',
@@ -5839,7 +5822,7 @@ export const copy = {
       {
         id: 'devices',
         q: 'حسابي مفتوح على جهاز مش بتاعي',
-        a: 'صفحة «أجهزتي» بتوري كل الأجهزة اللي الحساب مفتوح عليها دلوقتي، وكل واحد فيهم جنبه زرار «قفل الجهاز». القفل بيشتغل فورًا.',
+        a: 'تقفيل جهاز أو تفضية مكان لجهاز جديد بيتم من عندنا، مش من الحساب — رسالة على الواتساب أو من زرار المحادثة تحت، والجهاز بيتقفل فورًا.',
       },
       {
         id: 'banned',

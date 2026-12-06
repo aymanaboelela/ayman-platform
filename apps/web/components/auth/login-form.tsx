@@ -201,8 +201,9 @@ export function LoginForm({
 
       /*
        * حد الأجهزة. Emitted only after the password verified (same rule as
-       * حظر above), so it leaks nothing — and the way out does not need
-       * anybody's help, which is why the action line comes before the link.
+       * حظر above), so it leaks nothing. The way out is the instructor —
+       * students can no longer free a slot themselves — so the action line
+       * points at the WhatsApp link right under it.
        */
       if (error instanceof AuthRequestError && error.code === DEVICE_LIMIT_CODE) {
         setFormError({

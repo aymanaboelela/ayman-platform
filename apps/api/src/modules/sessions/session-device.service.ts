@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DEVICE_HOLD_DAYS, DEVICE_HOLD_SINCE } from './device-hold';
 import { parseUserAgent } from './user-agent';
 import type { PrismaClient } from '../../generated/prisma/client';
 
@@ -106,12 +107,17 @@ export class SessionDeviceService {
    * that no longer exist.
    *
    * Two corrections, and the device limit in `auth/device-limit.ts` counts
-   * exactly what this lists, which is the property that matters: what a
-   * student can SEE and remove has to be what the gate counts, or removing a
+   * exactly what this lists, which is the property that matters: what the
+   * operator can SEE and free has to be what the gate counts, or freeing a
    * device would not free a slot and the limit would be a permanent lock.
+   * (The student's own «أجهزتي» page and `GET/DELETE /api/sessions` are
+   * gone — signing out and «قفل الجهاز» were how students walked around the
+   * limit; see `./device-hold.ts`.)
    *
-   *   1. JOIN `app.sessions` and keep only rows whose session is still alive.
-   *      This is also how the dead rows already in the table are handled —
+   *   1. Keep only rows that still hold a slot: a live session behind them,
+   *      or an unrevoked sign-in since the cutover (`./device-hold.ts` — a
+   *      signed-out device keeps its slot until an operator frees it, so the
+   *      join is a LEFT JOIN). The dead rows already in the table are
    *      excluded by a WHERE clause, not erased by a mass `UPDATE ... SET
    *      revoked_at` over thousands of production rows that could not be
    *      tested first and could not be undone.
@@ -155,7 +161,7 @@ export class SessionDeviceService {
     return this.listOwn(userId, undefined);
   }
 
-  async listOwn(userId: string, currentSessionId: string | undefined): Promise<SessionDeviceView[]> {
+  private async listOwn(userId: string, currentSessionId: string | undefined): Promise<SessionDeviceView[]> {
     const rows = await this.prisma.$queryRaw<
       {
         id: string;
@@ -176,10 +182,16 @@ export class SessionDeviceService {
         MAX(d.logged_in_at)                                        AS "loggedInAt",
         bool_or(d.session_id = ${currentSessionId ?? ''})          AS "isCurrent"
       FROM app.session_devices d
-      JOIN app.sessions s ON s.id = d.session_id
+      LEFT JOIN app.sessions s ON s.id = d.session_id
       WHERE d.user_id = ${userId}
         AND d.revoked_at IS NULL
-        AND s.expires_at > (now() AT TIME ZONE 'UTC')
+        AND (
+          s.expires_at > (now() AT TIME ZONE 'UTC')
+          OR d.logged_in_at >= GREATEST(
+            ${DEVICE_HOLD_SINCE}::timestamp,
+            (now() AT TIME ZONE 'UTC') - ${DEVICE_HOLD_DAYS}::int * interval '1 day'
+          )
+        )
       GROUP BY d.device_name
       ORDER BY MAX(d.last_seen_at) DESC
     `;

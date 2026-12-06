@@ -14,7 +14,6 @@ import {
   LayoutDashboard,
   ListTodo,
   Medal,
-  MonitorSmartphone,
   NotebookPen,
   PenLine,
   Route,
@@ -240,7 +239,6 @@ export const STUDENT_NAV: readonly StudentNavItem[] = [
   { href: '/external-books', labelAr: copy.nav.externalBooks, icon: Library, group: 'money' },
 
   { href: '/profile', labelAr: copy.nav.profile, icon: UserRound, footer: true, group: 'main' },
-  { href: '/settings/devices', labelAr: copy.nav.devices, icon: MonitorSmartphone, footer: true, group: 'main' },
 ] as const;
 
 /**
@@ -299,8 +297,8 @@ const NAV_ALIASES: ReadonlyArray<readonly [prefix: string, href: string]> = [
 ] as const;
 
 /**
- * The active item for a path. Longest matching `href` wins, so
- * `/settings/devices` beats nothing — the rail, the mobile sheet and the topbar
+ * The active item for a path. Longest matching `href` wins, so a nested
+ * entry would beat its parent — the rail, the mobile sheet and the topbar
  * title all read this one function, or two things end up looking current at
  * once.
  *

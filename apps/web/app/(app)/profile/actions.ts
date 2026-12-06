@@ -82,9 +82,7 @@ const p = adminAccount.password;
  * same rules and the same refusal codes as the admin's
  * (`changeAdminPasswordAction`), against `/api/profile/change-password`,
  * which runs the same body (`auth/change-own-password.ts`).
- *
- * Revalidates `/profile` only when other devices DID sign out: «أجهزتك» on
- * that page is the one thing a password change can move.
+
  */
 export async function changeOwnPasswordAction(input: AdminChangePasswordInput): Promise<ChangePasswordResult> {
   const body = AdminChangePasswordSchema.safeParse(input);
@@ -97,7 +95,6 @@ export async function changeOwnPasswordAction(input: AdminChangePasswordInput): 
 
   try {
     const result = await apiSend('POST', '/api/profile/change-password', AdminChangePasswordResultSchema, body.data);
-    if (result.revokedSessions > 0) revalidatePath('/profile');
     return { ok: true, revokedSessions: result.revokedSessions };
   } catch (error) {
     switch (error instanceof ApiSendError ? refusalReason(error.payload) : null) {

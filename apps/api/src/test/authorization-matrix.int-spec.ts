@@ -895,12 +895,13 @@ describe('authorization matrix (every route Plan 5 does not already cover)', () 
     { label: 'profile change password: anonymous', method: 'post', path: () => '/api/profile/change-password', actor: 'anonymous', status: 401, body: () => ({ currentPassword: 'old', newPassword: 'new-password-1' }) },
     { label: 'profile change password: student, wrong current', method: 'post', path: () => '/api/profile/change-password', actor: 'student', status: 400, body: () => ({ currentPassword: 'not-the-password', newPassword: 'new-password-1' }) },
 
-    // ── Sessions/devices — self-scoped; a 404 on someone else's device id ──
-    { label: 'sessions list: anonymous', method: 'get', path: () => '/api/sessions', actor: 'anonymous', status: 401 },
-    { label: 'sessions list: student', method: 'get', path: () => '/api/sessions', actor: 'student', status: 200 },
-    { label: 'revoke device: anonymous', method: 'delete', path: () => `/api/sessions/${studentDeviceId}`, actor: 'anonymous', status: 401 },
-    { label: 'revoke device: non-owner is 404', method: 'delete', path: () => `/api/sessions/${otherDeviceId}`, actor: 'student', status: 404 },
-    { label: 'revoke device: owner', method: 'delete', path: () => `/api/sessions/${studentDeviceId}`, actor: 'student', status: 204 },
+    // ── Sessions/devices — GONE for students, on purpose ──
+    // A student freeing their own device slot was the device-limit loophole
+    // (`modules/sessions/device-hold.ts`); only an operator frees one now,
+    // from `/api/admin/students/:userId/sessions`. These rows fail the day
+    // someone brings the self-service routes back.
+    { label: 'sessions list: removed for students', method: 'get', path: () => '/api/sessions', actor: 'student', status: 404 },
+    { label: 'revoke device: removed for the owner', method: 'delete', path: () => `/api/sessions/${studentDeviceId}`, actor: 'student', status: 404 },
 
     // ── Enrollment ──
     { label: 'enrollments list: anonymous', method: 'get', path: () => '/api/enrollments', actor: 'anonymous', status: 401 },

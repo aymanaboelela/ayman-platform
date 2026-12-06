@@ -66,6 +66,46 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+describe('signing out does NOT free a slot (device-hold.ts)', () => {
+  it('a device whose session was deleted by sign-out still counts, on the gate and the admin card', async () => {
+    const student = await makeUser('student');
+    const phone = await signIn(student, 'Chrome على Android');
+    await signIn(student, 'Safari على iOS');
+
+    // What Better Auth's sign-out does: the session row goes, the device row stays.
+    await prisma.session.delete({ where: { id: phone.sessionId } });
+
+    expect((await gateLookup.activeDeviceNames(student)).sort()).toEqual(['Chrome على Android', 'Safari على iOS']);
+    expect((await sessionDevices.listFor(student)).map((d) => d.deviceName).sort()).toEqual([
+      'Chrome على Android',
+      'Safari على iOS',
+    ]);
+  });
+
+  it('a signed-out row from before the cutover does not count — nobody is locked out on deploy day', async () => {
+    const student = await makeUser('student');
+    const old = await signIn(student, 'Chrome على Android');
+    await prisma.sessionDevice.update({
+      where: { id: old.deviceId },
+      data: { loggedInAt: new Date('2026-11-01T00:00:00Z'), lastSeenAt: new Date('2026-11-01T00:00:00Z') },
+    });
+    await prisma.session.delete({ where: { id: old.sessionId } });
+
+    expect(await gateLookup.activeDeviceNames(student)).toEqual([]);
+  });
+
+  it('a pre-cutover row with a LIVE session still counts, as before', async () => {
+    const student = await makeUser('student');
+    const old = await signIn(student, 'Chrome على Android');
+    await prisma.sessionDevice.update({
+      where: { id: old.deviceId },
+      data: { loggedInAt: new Date('2026-11-01T00:00:00Z') },
+    });
+
+    expect(await gateLookup.activeDeviceNames(student)).toEqual(['Chrome على Android']);
+  });
+});
+
 describe('admin «سجّل خروج» frees the slot the gate counts', () => {
   it('signs out every sign-in from the device, and the gate stops counting it', async () => {
     const student = await makeUser('student');

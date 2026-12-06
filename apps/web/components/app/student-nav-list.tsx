@@ -34,8 +34,8 @@ export function guardActiveLink(isActive: boolean, onNavigate?: () => void) {
  * before.
  *
  * `activeStudentNav` decides what is current, rather than each item testing
- * the pathname itself: with per-item `startsWith` both `/courses` and
- * `/settings/devices` can match at once, and two links end up carrying
+ * the pathname itself: with per-item `startsWith` a parent and a nested entry
+ * can match at once, and two links end up carrying
  * `aria-current="page"` — which is not merely untidy, it tells a screen reader
  * the user is in two places.
  *

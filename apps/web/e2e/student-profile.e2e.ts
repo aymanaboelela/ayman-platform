@@ -10,7 +10,7 @@ import {
 } from './fixtures';
 
 /**
- * The profile: identity, photo upload, totals, devices, and the activity
+ * The profile: identity, photo upload, totals, and the activity
  * timeline that `lesson_view_sessions` exists to feed.
  */
 

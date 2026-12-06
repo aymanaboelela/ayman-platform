@@ -1,5 +1,6 @@
 import { FLAG_DECLARATIONS } from '@ayman/contracts/admin/flags';
 import { DEFAULT_MAX_DEVICES, effectiveMaxDevices } from '@ayman/contracts/device-limit';
+import { DEVICE_HOLD_DAYS, DEVICE_HOLD_SINCE } from '../modules/sessions/device-hold';
 import { parseUserAgent } from '../modules/sessions/user-agent';
 import type { PrismaClient } from '../generated/prisma/client';
 
@@ -23,12 +24,14 @@ import type { PrismaClient } from '../generated/prisma/client';
  *
  * Two corrections, and both are needed:
  *
- *   1. JOIN to `app.sessions` and keep only rows whose session has not
- *      expired. This is also the answer to the dead rows already in the table
- *      — they are excluded from the COUNT rather than mass-UPDATEd. A
- *      `SET revoked_at` over 4,500 production rows to make a new feature work
- *      is a write that cannot be undone and cannot be tested first; a WHERE
- *      clause is both.
+ *   1. Keep only rows that still HOLD a slot — a live session behind them,
+ *      or a sign-in since `DEVICE_HOLD_SINCE` that no operator has revoked
+ *      (`../modules/sessions/device-hold.ts`). Signing out deletes the
+ *      session, and used to free the slot with it; that was the loophole.
+ *      The dead rows from before the cutover are excluded by the WHERE
+ *      clause rather than mass-UPDATEd: a `SET revoked_at` over thousands of
+ *      production rows is a write that cannot be undone and cannot be tested
+ *      first; a WHERE clause is both.
  *
  *   2. Count DISTINCT `device_name`, not rows. A 90-day session and no
  *      automatic sign-out mean one phone accumulates a session per login; the
@@ -43,10 +46,12 @@ import type { PrismaClient } from '../generated/prisma/client';
  *     admits a student it could have refused.
  *   · OVER-counts — the same phone opened from Chrome and from Facebook's
  *     in-app browser is two names. That one can refuse somebody legitimate,
- *     which is why «أجهزتي» must be able to free a slot (it revokes a whole
- *     name at once, see `SessionDeviceService.revokeOwn`) and why the refusal
- *     carries the instructor's WhatsApp link. Measured: 4 of 3,761 students
- *     have ever had 3+ distinct names.
+ *     which is why the refusal carries the instructor's WhatsApp link and the
+ *     operator can free a slot from the student's admin page (it revokes a
+ *     whole name at once, see `SessionDeviceService.revokeFor`). Students
+ *     cannot free one themselves any more: the «أجهزتي» page was the other
+ *     half of the loophole. Measured: 4 of 3,761 students have ever had 3+
+ *     distinct names.
  *
  * A real device id (a cookie minted before sign-in and stored on the row)
  * would fix both and is the right next step; it needs a migration and a web
@@ -129,9 +134,12 @@ export class PrismaActiveDeviceLookup implements ActiveDeviceLookup {
    * round trips on the sign-in path to compute a number Postgres can group in
    * one.
    *
+   * LEFT JOIN, because a signed-out device has no session row left and must
+   * still be counted (see `device-hold.ts`).
+   *
    * ⚠️ `now() AT TIME ZONE 'UTC'` and not a bare `now()` — the predicate has
-   * to match `SessionDeviceService.listOwn` exactly (what the gate counts must
-   * be what the student can see and remove), and a bare `now()` is wrong in
+   * to match `SessionDeviceService.listFor` exactly (what the gate counts must
+   * be what the operator can see and free), and a bare `now()` is wrong in
    * both for the same reason: `expires_at` is `timestamp WITHOUT time zone`
    * holding UTC, so comparing it to a `timestamptz` reinterprets it in the
    * server's timezone. The dev database runs `Africa/Cairo`, where that made
@@ -141,10 +149,16 @@ export class PrismaActiveDeviceLookup implements ActiveDeviceLookup {
     const rows = await this.prisma.$queryRaw<{ device_name: string }[]>`
       SELECT DISTINCT d.device_name
       FROM app.session_devices d
-      JOIN app.sessions s ON s.id = d.session_id
+      LEFT JOIN app.sessions s ON s.id = d.session_id
       WHERE d.user_id = ${userId}
         AND d.revoked_at IS NULL
-        AND s.expires_at > (now() AT TIME ZONE 'UTC')
+        AND (
+          s.expires_at > (now() AT TIME ZONE 'UTC')
+          OR d.logged_in_at >= GREATEST(
+            ${DEVICE_HOLD_SINCE}::timestamp,
+            (now() AT TIME ZONE 'UTC') - ${DEVICE_HOLD_DAYS}::int * interval '1 day'
+          )
+        )
     `;
     return rows.map((row) => row.device_name);
   }

@@ -242,7 +242,6 @@ test.describe('student shell', () => {
     await page.getByRole('button', { name: copy.nav.accountMenu }).click();
 
     await expect(page.getByText(student.email)).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: copy.nav.devices })).toBeVisible();
     // `menuitem`, not `button`: `<SignOutButton>` is rendered through
     // `DropdownMenuItem asChild`, so Radix puts `role="menuitem"` on the
     // underlying <button> and that is the role assistive tech reports.
@@ -295,7 +294,7 @@ test.describe('student shell', () => {
     expect(before?.y).toBeCloseTo(0, 0);
 
     await page.getByRole('button', { name: copy.nav.accountMenu }).click();
-    await expect(page.getByRole('menuitem', { name: copy.nav.devices })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: copy.nav.profile })).toBeVisible();
 
     // The bar has not moved…
     const after = await topbar.boundingBox();
