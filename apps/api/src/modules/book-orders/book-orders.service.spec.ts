@@ -2445,12 +2445,12 @@ describe('BookOrdersService', () => {
    * The export's own «عربي / لغات» column, by position.
    *
    * ExcelJS hands back a 1-indexed row (slot 0 is always empty), and the sheet
-   * is declared bookTitle, quantity, unitPrice, courseTitle, year, stream — so
-   * the stream is slot 6. Asserted by CELL and not with `includes`, because
+   * is declared seq, bookTitle, quantity, courseTitle, year, term, stream — so
+   * the stream is slot 7. Asserted by CELL and not with `includes`, because
    * «عربي ولغات» contains «لغات» and a substring match would pass on the wrong
    * answer.
    */
-  const STREAM_COLUMN = 6;
+  const STREAM_COLUMN = 7;
 
   /** Every body row of one export, as raw cell values. */
   const exportRows = async (
