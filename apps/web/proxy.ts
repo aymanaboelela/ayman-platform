@@ -1233,6 +1233,57 @@ function ensureCsrfCookie(request: NextRequest, response: NextResponse): void {
 }
 
 /**
+ * The browser's own id for the device limit — `__Host-device`.
+ *
+ * The API counts a device as (this id, the user-agent name), so two phones of
+ * the same kind are two devices; a name alone made them one, and an account
+ * could be shared with anybody holding the same kind of phone. Read by
+ * `apps/api/src/modules/sessions/device-identity.ts` off the sign-in request,
+ * which is same-origin and so carries it.
+ *
+ * Minted here, wherever the CSRF cookie is, so it exists before any sign-in
+ * form can be submitted — and like it, never on an edge-cacheable response
+ * (a `Set-Cookie` there would stop Cloudflare caching the page; `/login` and
+ * `/register` are not cacheable, so every sign-in passes through a mint).
+ *
+ * httpOnly: no script needs it, and keeping it out of `document.cookie` keeps
+ * it out of reach of anything injected into a page. `SameSite=Lax`, not
+ * Strict: the Google callback is a top-level navigation arriving from
+ * google.com, and it is where that sign-in's session is created — a Strict
+ * cookie would be missing from exactly that request.
+ *
+ * 400 days (the browser cap, and the session lifetime), re-set on every
+ * signed-in page so a device in use never rolls over to a new id — which the
+ * limit would count as a new device.
+ */
+export const DEVICE_COOKIE = '__Host-device';
+export const DEVICE_COOKIE_MAX_AGE = 60 * 60 * 24 * 400;
+
+/** What `randomUUID()` mints; anything else in the cookie is replaced. The API applies the same test. */
+const DEVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function ensureDeviceCookie(request: NextRequest, response: NextResponse, roll = false): void {
+  const raw = request.cookies.get(DEVICE_COOKIE)?.value;
+  const existing = raw && DEVICE_ID.test(raw) ? raw : undefined;
+  if (existing && !roll) return;
+  response.cookies.set({
+    name: DEVICE_COOKIE,
+    value: existing ?? randomUUID(),
+    httpOnly: true,
+    secure: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: DEVICE_COOKIE_MAX_AGE,
+  });
+}
+
+/** Both visitor cookies: the CSRF token (S9) and the device id. */
+function ensureVisitorCookies(request: NextRequest, response: NextResponse): void {
+  ensureCsrfCookie(request, response);
+  ensureDeviceCookie(request, response);
+}
+
+/**
  * The public pages Cloudflare may serve from its own cache to anonymous
  * visitors — the `(site)` group, minus `/subscribe` (a money flow; it gains
  * nothing worth the risk of a stale price).
@@ -1442,7 +1493,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     // relation pointing a client at the document it already has is noise.
     response.headers.set('Link', buildAgentLinkHeader(null));
     response.headers.append('Vary', 'Accept');
-    ensureCsrfCookie(request, response);
+    ensureVisitorCookies(request, response);
     return response;
   }
 
@@ -1460,7 +1511,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (redirectTarget) {
     const response = NextResponse.redirect(redirectTarget);
     applyBaseSecurityHeaders(response.headers, DEV);
-    ensureCsrfCookie(request, response);
+    ensureVisitorCookies(request, response);
     refreshSessionCookie(request, response);
     return response;
   }
@@ -1479,11 +1530,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     // Discovery relations are `<link>` elements on the public shell now, not a
     // header set from here — see the block above `CSRF_COOKIE` for why.
     if (isEdgeCacheable(request)) {
-      // No CSRF mint here: a `Set-Cookie` would keep Cloudflare from caching
+      // No CSRF/device mint here: a `Set-Cookie` would keep Cloudflare from caching
       // the page. See `isEdgeCacheable`.
       response.headers.set(EDGE_CACHE_HEADER, EDGE_CACHE_POLICY);
     } else {
-      ensureCsrfCookie(request, response);
+      ensureVisitorCookies(request, response);
     }
     return response;
   }
@@ -1538,6 +1589,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
    */
   response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   ensureCsrfCookie(request, response);
+  ensureDeviceCookie(request, response, true);
   refreshSessionCookie(request, response);
   return response;
 }

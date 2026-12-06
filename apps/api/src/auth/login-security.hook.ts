@@ -19,6 +19,7 @@ import { planFullNameCheck } from './full-name-check';
 import { HUMAN_CHECK_HEADER, type HumanCheck } from './human-check';
 import { isClosedOtpPath, planPhoneNormalization } from './phone-identity';
 import { ipBucket } from '../common/throttle/request-identity';
+import { readDeviceId } from '../modules/sessions/device-identity';
 import type { PrismaClient } from '../generated/prisma/client';
 
 /**
@@ -452,16 +453,21 @@ export function createAuthBeforeHook(
        * login box would answer "does this account exist and is it in use",
        * which is a better oracle than the one S1 closes.
        *
-       * Both halves ask the same gate with the same two arguments, so they
+       * Both halves ask the same gate with the same three arguments, so they
        * cannot disagree. The user agent comes off the request headers here and
        * off the session row there; Better Auth copies one to the other
        * (`internal-adapter.mjs`: `userAgent: headers?.get("user-agent")`), so
-       * they are the same string.
+       * they are the same string. The device id is read off the same
+       * request's cookie in both (`readDeviceId`).
        *
        * `check` rather than `admits` so `limit` is THIS account's — its own
        * `users.max_devices` when the instructor raised it, not the default.
        */
-      const decision = await deviceLimit.check(result.userId, ctx.headers?.get('user-agent'));
+      const decision = await deviceLimit.check(
+        result.userId,
+        ctx.headers?.get('user-agent'),
+        readDeviceId(ctx.headers?.get('cookie')),
+      );
       if (!decision.admitted) {
         throw new APIError('FORBIDDEN', {
           code: DEVICE_LIMIT_ERROR,

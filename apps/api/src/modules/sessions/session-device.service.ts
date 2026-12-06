@@ -26,6 +26,8 @@ export interface RecordLoginInput {
   /** May be `''` — see `blankToNull`. */
   ipAddress: string | null;
   userAgent: string | null;
+  /** From the `__Host-device` cookie, already validated (`readDeviceId`); `null` when absent. */
+  deviceId?: string | null;
 }
 
 /**
@@ -78,12 +80,25 @@ export class SessionDeviceService {
    */
   async recordLogin(input: RecordLoginInput): Promise<void> {
     const { deviceName, deviceType } = parseUserAgent(input.userAgent);
+    const deviceId = input.deviceId ?? null;
     const now = new Date();
+    if (deviceId) {
+      // This browser's own name-only sign-ins (from before it had an id) are
+      // the same device: give them its id, so the bare name stops counting
+      // as a device of its own and cannot be claimed by another phone of the
+      // same kind. `admitsDevice` admitted it on exactly that match. See
+      // `./device-identity.ts`.
+      await this.prisma.sessionDevice.updateMany({
+        where: { userId: input.userId, deviceId: null, deviceName, revokedAt: null },
+        data: { deviceId },
+      });
+    }
     await this.prisma.sessionDevice.create({
       data: {
         userId: input.userId,
         sessionId: input.sessionId,
         deviceName,
+        deviceId,
         deviceType,
         ip: blankToNull(input.ipAddress),
         lastSeenAt: now,
@@ -121,8 +136,9 @@ export class SessionDeviceService {
    *      excluded by a WHERE clause, not erased by a mass `UPDATE ... SET
    *      revoked_at` over thousands of production rows that could not be
    *      tested first and could not be undone.
-   *   2. GROUP BY `device_name`, so one phone is one card however many times
-   *      it has signed in. The representative `id` is the newest row's, and
+   *   2. GROUP BY the device's identity — (`device_id`, `device_name`), see
+   *      `./device-identity.ts` — so one phone is one card however many times
+   *      it has signed in, and two phones of the same kind are two. The representative `id` is the newest row's, and
    *      `revokeOwn` expands it back to the whole group.
    *
    * Raw SQL because `session_id` is deliberately a plain column rather than a
@@ -192,7 +208,7 @@ export class SessionDeviceService {
             (now() AT TIME ZONE 'UTC') - ${DEVICE_HOLD_DAYS}::int * interval '1 day'
           )
         )
-      GROUP BY d.device_name
+      GROUP BY d.device_id, d.device_name
       ORDER BY MAX(d.last_seen_at) DESC
     `;
 
@@ -227,7 +243,7 @@ export class SessionDeviceService {
    *
    * ## It revokes the whole DEVICE, not the one row
    *
-   * `listOwn` groups by `device_name`, so the id a client sends back stands
+   * `listOwn` groups by device identity, so the id a client sends back stands
    * for every un-revoked sign-in from that device — and with 90-day sessions
    * and no automatic sign-out, one phone routinely has dozens. Revoking only
    * the representative row would tick a card off the screen while the other
@@ -244,11 +260,13 @@ export class SessionDeviceService {
     // rather than 403: a 403 would confirm the id belongs to somebody.
     const device = await this.prisma.sessionDevice.findFirst({
       where: { id: deviceId, userId, revokedAt: null },
-      select: { deviceName: true },
+      select: { deviceName: true, deviceId: true },
     });
     if (!device) return null;
 
-    const group = { userId, deviceName: device.deviceName, revokedAt: null } as const;
+    // The same grouping `listOwn` shows: (device id, name), with a NULL id
+    // matching only NULL — Prisma compiles `deviceId: null` to `IS NULL`.
+    const group = { userId, deviceName: device.deviceName, deviceId: device.deviceId, revokedAt: null } as const;
     const rows = await this.prisma.sessionDevice.findMany({
       where: group,
       select: { sessionId: true },

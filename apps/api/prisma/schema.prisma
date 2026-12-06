@@ -378,6 +378,11 @@ model SessionDevice {
   userId     String    @map("user_id")
   sessionId  String    @unique @map("session_id")
   deviceName String    @map("device_name")
+  /// The browser's own id from the `__Host-device` cookie, minted by
+  /// `apps/web/proxy.ts`. NULL on rows from before it existed and on clients
+  /// that send no cookie (the native app); those are keyed by name alone.
+  /// See `modules/sessions/device-identity.ts`.
+  deviceId   String?   @map("device_id")
   deviceType String    @map("device_type")
   ip         String?   @db.Inet
   lastSeenAt DateTime  @map("last_seen_at")

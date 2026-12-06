@@ -1,6 +1,7 @@
 import { FLAG_DECLARATIONS } from '@ayman/contracts/admin/flags';
 import { DEFAULT_MAX_DEVICES, effectiveMaxDevices } from '@ayman/contracts/device-limit';
 import { DEVICE_HOLD_DAYS, DEVICE_HOLD_SINCE } from '../modules/sessions/device-hold';
+import { deviceKey, type ActiveDevice } from '../modules/sessions/device-identity';
 import { parseUserAgent } from '../modules/sessions/user-agent';
 import type { PrismaClient } from '../generated/prisma/client';
 
@@ -33,29 +34,22 @@ import type { PrismaClient } from '../generated/prisma/client';
  *      production rows is a write that cannot be undone and cannot be tested
  *      first; a WHERE clause is both.
  *
- *   2. Count DISTINCT `device_name`, not rows. A 90-day session and no
- *      automatic sign-out mean one phone accumulates a session per login; the
- *      name («Chrome على Android») is what stays constant across them. On the
- *      same cohort this collapses the worst case from 459 rows to 2 names,
- *      and 3,752 of 3,761 users have exactly one name.
+ *   2. Count DISTINCT devices, not rows. A long session and no automatic
+ *      sign-out mean one phone accumulates a session per login; what stays
+ *      constant across them is the device's identity — the browser's own id
+ *      from the `__Host-device` cookie plus its name, or the name alone on
+ *      rows from before that cookie existed
+ *      (`../modules/sessions/device-identity.ts`, which also explains why a
+ *      name alone let two phones of the same kind share one slot).
  *
- * ⚠️ The honest limits of `device_name` as an identity, both of which are in
- * `user-agent.ts`'s output and neither of which this file can fix:
- *
- *   · UNDER-counts — two Android phones in Chrome are one name. Safe: it
- *     admits a student it could have refused.
- *   · OVER-counts — the same phone opened from Chrome and from Facebook's
- *     in-app browser is two names. That one can refuse somebody legitimate,
- *     which is why the refusal carries the instructor's WhatsApp link and the
- *     operator can free a slot from the student's admin page (it revokes a
- *     whole name at once, see `SessionDeviceService.revokeFor`). Students
- *     cannot free one themselves any more: the «أجهزتي» page was the other
- *     half of the loophole. Measured: 4 of 3,761 students have ever had 3+
- *     distinct names.
- *
- * A real device id (a cookie minted before sign-in and stored on the row)
- * would fix both and is the right next step; it needs a migration and a web
- * change, and nothing below assumes the current identity is permanent.
+ * ⚠️ What the id costs: a browser whose cookies were cleared, or a private
+ * window, is a NEW device. That can refuse somebody legitimate, which is why
+ * the refusal carries the instructor's WhatsApp link and the operator can
+ * free a slot from the student's admin page (it revokes one whole device at
+ * once, see `SessionDeviceService.revokeFor`). Students cannot free one
+ * themselves: the «أجهزتي» page was half of the old loophole. The same phone
+ * in Chrome and in Facebook's in-app browser is still two devices, as it was
+ * under the name rule.
  */
 
 /**
@@ -85,8 +79,12 @@ export const DEVICE_LIMIT_FLAG_DEFAULT =
   FLAG_DECLARATIONS.find((entry) => entry.key === DEVICE_LIMIT_FLAG)?.defaultValue ?? false;
 
 export interface ActiveDeviceLookup {
-  /** Distinct device names for `userId` that still have a live session behind them. */
-  activeDeviceNames(userId: string): Promise<string[]>;
+  /**
+   * Distinct (device id, device name) pairs for `userId` that still hold a
+   * slot (`../modules/sessions/device-hold.ts`). The id is `null` on rows
+   * written before the device cookie existed — see `device-identity.ts`.
+   */
+  activeDevices(userId: string): Promise<ActiveDevice[]>;
   /**
    * The account's own override (`users.max_devices`), or `null` for «the
    * platform default». On the lookup rather than a second collaborator
@@ -114,12 +112,18 @@ export type DeviceLimitDecision = { admitted: true } | { admitted: false; limit:
  * the one refused. Only a name that is not there yet has to find room.
  */
 export function admitsDevice(
-  activeNames: readonly string[],
-  incomingName: string,
+  active: readonly ActiveDevice[],
+  incoming: ActiveDevice,
   limit: number = MAX_DEVICES_PER_ACCOUNT,
 ): boolean {
-  const distinct = new Set(activeNames);
-  if (distinct.has(incomingName)) return true;
+  const distinct = new Set(active.map(deviceKey));
+  if (distinct.has(deviceKey(incoming))) return true;
+  // A browser that has just been given its id, signing in while its own
+  // name-only sign-ins are still on the list: the same device, not a new one
+  // (`recordLogin` then stamps the id onto those rows — `device-identity.ts`).
+  if (incoming.deviceId && distinct.has(deviceKey({ deviceId: null, deviceName: incoming.deviceName }))) {
+    return true;
+  }
   return distinct.size < limit;
 }
 
@@ -145,9 +149,9 @@ export class PrismaActiveDeviceLookup implements ActiveDeviceLookup {
    * server's timezone. The dev database runs `Africa/Cairo`, where that made
    * a session with an hour left read as two hours expired.
    */
-  async activeDeviceNames(userId: string): Promise<string[]> {
-    const rows = await this.prisma.$queryRaw<{ device_name: string }[]>`
-      SELECT DISTINCT d.device_name
+  async activeDevices(userId: string): Promise<ActiveDevice[]> {
+    const rows = await this.prisma.$queryRaw<{ device_id: string | null; device_name: string }[]>`
+      SELECT DISTINCT d.device_id, d.device_name
       FROM app.session_devices d
       LEFT JOIN app.sessions s ON s.id = d.session_id
       WHERE d.user_id = ${userId}
@@ -160,7 +164,7 @@ export class PrismaActiveDeviceLookup implements ActiveDeviceLookup {
           )
         )
     `;
-    return rows.map((row) => row.device_name);
+    return rows.map((row) => ({ deviceId: row.device_id, deviceName: row.device_name }));
   }
 
   /**
@@ -233,8 +237,12 @@ export class DeviceLimitGate {
     private readonly devices: ActiveDeviceLookup,
   ) {}
 
-  async admits(userId: string, userAgent: string | null | undefined): Promise<boolean> {
-    return (await this.check(userId, userAgent)).admitted;
+  async admits(
+    userId: string,
+    userAgent: string | null | undefined,
+    deviceId: string | null = null,
+  ): Promise<boolean> {
+    return (await this.check(userId, userAgent, deviceId)).admitted;
   }
 
   /**
@@ -253,16 +261,20 @@ export class DeviceLimitGate {
    * resolves «مسموح له بـ…» with, so what the instructor reads is what this
    * counts to.
    */
-  async check(userId: string, userAgent: string | null | undefined): Promise<DeviceLimitDecision> {
+  async check(
+    userId: string,
+    userAgent: string | null | undefined,
+    deviceId: string | null = null,
+  ): Promise<DeviceLimitDecision> {
     try {
       if (!(await this.flag.enabled())) return { admitted: true };
       const { deviceName } = parseUserAgent(userAgent);
-      const [activeNames, override] = await Promise.all([
-        this.devices.activeDeviceNames(userId),
+      const [active, override] = await Promise.all([
+        this.devices.activeDevices(userId),
         this.devices.maxDevicesFor(userId),
       ]);
       const limit = effectiveMaxDevices(override);
-      return admitsDevice(activeNames, deviceName, limit) ? { admitted: true } : { admitted: false, limit };
+      return admitsDevice(active, { deviceId, deviceName }, limit) ? { admitted: true } : { admitted: false, limit };
     } catch (error) {
       console.error('device-limit: admitting by default after a failed check', error);
       return { admitted: true };
