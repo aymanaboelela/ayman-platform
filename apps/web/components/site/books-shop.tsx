@@ -207,15 +207,18 @@ export function BooksShop({
   const bookCount = lines.reduce((sum, line) => sum + line.quantity, 0);
 
   /*
-   * «الترم التاني» leaves the shelf for its own hero cards at the top — his
-   * stack only. Every active second-term book with a year goes up there, and
+   * The term books leave the shelf for big per-year cards at the top — his
+   * stack only. Every active first- or second-term book with a year goes up
+   * there, and
    * the shelves below are drawn WITHOUT them so no book is on the page twice.
    * Other teachers keep the plain shelves exactly as before.
    */
   const spotlight = useMemo(
     () =>
       IS_AYMAN
-        ? catalog.shelves.flatMap((shelf) => shelf.second.filter((book) => book.year !== null))
+        ? catalog.shelves.flatMap((shelf) =>
+            [...shelf.second, ...shelf.first].filter((book) => book.year !== null),
+          )
         : [],
     [catalog],
   );
@@ -223,7 +226,11 @@ export function BooksShop({
     if (spotlight.length === 0) return catalog.shelves;
     const lifted = new Set(spotlight.map((book) => book.id));
     return catalog.shelves
-      .map((shelf) => ({ ...shelf, second: shelf.second.filter((book) => !lifted.has(book.id)) }))
+      .map((shelf) => ({
+        ...shelf,
+        first: shelf.first.filter((book) => !lifted.has(book.id)),
+        second: shelf.second.filter((book) => !lifted.has(book.id)),
+      }))
       .filter((shelf) => shelf.first.length + shelf.second.length + shelf.full.length > 0);
   }, [catalog, spotlight]);
 

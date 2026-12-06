@@ -12,8 +12,9 @@ import { formatEGP } from '@/lib/price';
 const c = copy.books.spot;
 
 /**
- * The «الترم التاني» hero cards at the top of the shop — his stack only (the
- * caller gates on `IS_AYMAN`).
+ * The big per-year cards of the shop — «الترم التاني» first, then the term-1
+ * books in the same card («كبّر السكشن ده يبقى شبه اللي فوق») — his stack only
+ * (the caller gates on `IS_AYMAN`).
  *
  * One card per YEAR, and the عربي / لغات choice INSIDE it, as two big labelled
  * options with the edition's own cover on each. «يبقى واضح هو بيحتار كتاب
@@ -22,8 +23,9 @@ const c = copy.books.spot;
  * edition is a picture you press, and the line under them says the choice back
  * in words before the button does.
  *
- * Driven by the catalogue, not by a list in code: every active `second`-term
- * book with a year is a spotlight row. A year with one edition renders no
+ * Driven by the catalogue, not by a list in code: every active `first` or
+ * `second`-term book with a year is a spotlight row (a `full`-year book stays
+ * on the shelf). A year with one edition renders no
  * picker; a book that is BOTH عام and لغات is a single edition. The contents
  * list is `descriptionAr`, one line per item, so «الباكدج فيه إيه» is edited in
  * the admin book form like every other word on the card.
@@ -37,19 +39,26 @@ export function BooksTermSpotlight({
   quantities: Record<string, number>;
   onSetQuantity: (bookId: string, next: number) => void;
 }) {
-  const years = [...new Set(books.map((book) => book.year))]
-    .filter((year): year is number => year !== null)
-    // تانية first: the package is the headline, and it is the year that buys more.
-    .sort((a, b) => b - a);
+  /* The new term first, then the one already on sale: «الترم التاني» is the
+     headline, and the term-1 books follow in the SAME big card so the page
+     reads as one shop, not a hero stuck on top of a different store. Inside a
+     term, تانية before أولى: it is the year that buys more. */
+  const groups = (['second', 'first'] as const).flatMap((term) =>
+    [...new Set(books.filter((book) => book.term === term).map((book) => book.year))]
+      .filter((year): year is number => year !== null)
+      .sort((a, b) => b - a)
+      .map((year) => ({ term, year })),
+  );
 
   return (
     <div className="books-spots">
-      {years.map((year) => (
+      {groups.map(({ term, year }) => (
         <YearSpot
-          key={year}
+          key={`${term}-${year}`}
+          term={term}
           year={year}
           editions={books
-            .filter((book) => book.year === year)
+            .filter((book) => book.term === term && book.year === year)
             // عربي before لغات, whatever order the admin sorted them in.
             .sort((a, b) => Number(isLanguages(a)) - Number(isLanguages(b)))}
           quantities={quantities}
@@ -69,12 +78,33 @@ function yearName(year: number): string {
   return (copy.catalog.yearChip[year as 1 | 2 | 3] ?? copy.catalog.yearChip[3]).alt;
 }
 
+/**
+ * The card's heading, shared by its editions. The term-2 rows are titled
+ * «باكدج الترم التاني — تانية بكالوريا عربي» and split cleanly on « — »; the
+ * term-1 rows predate that and read «كتاب أولى بكالوريا برمجة عربي», so the
+ * heading is the words every edition's title starts with — never the
+ * edition's own «عربي»/«لغات», which is the picker's job.
+ */
+function sharedHeading(editions: readonly BookCard[]): string {
+  const heads = editions.map((book) => book.titleAr.split(' — ')[0] ?? book.titleAr);
+  const [first, ...rest] = heads.map((head) => head.split(' '));
+  if (!first) return '';
+  const shared: string[] = [];
+  for (const [i, word] of first.entries()) {
+    if (!rest.every((words) => words[i] === word)) break;
+    shared.push(word);
+  }
+  return shared.length > 0 ? shared.join(' ') : first.join(' ');
+}
+
 function YearSpot({
+  term,
   year,
   editions,
   quantities,
   onSetQuantity,
 }: {
+  term: 'first' | 'second';
   year: number;
   editions: BookCard[];
   quantities: Record<string, number>;
@@ -89,7 +119,9 @@ function YearSpot({
   if (!book) return null;
 
   const quantity = quantities[book.id] ?? 0;
-  const [heading, ...restOfTitle] = book.titleAr.split(' — ');
+  const [, ...restOfTitle] = book.titleAr.split(' — ');
+  const heading = sharedHeading(editions);
+  const termName = term === 'second' ? copy.books.termSecond : copy.books.termFirst;
   const items = (book.descriptionAr ?? '')
     .split('\n')
     .map((line) => line.trim())
@@ -100,12 +132,13 @@ function YearSpot({
     <section
       className="books-spot"
       data-year={year}
+      data-term={term}
       id={`book-${book.slug}`}
-      aria-label={`${yearName(year)} — ${copy.books.termSecond}`}
+      aria-label={`${yearName(year)} — ${termName}`}
     >
       <header className="books-spot__head">
         <span className="books-spot__year">{yearName(year)}</span>
-        <h2 className="books-spot__term">{copy.books.termSecond}</h2>
+        <h2 className="books-spot__term">{termName}</h2>
       </header>
 
       <div className="books-spot__card">
@@ -122,10 +155,16 @@ function YearSpot({
         </div>
 
         <div className="books-spot__body">
-          <span className="books-spot__kicker">
-            <Sparkles size={14} aria-hidden="true" />
-            {c.kicker}
-          </span>
+          {term === 'second' ? (
+            <span className="books-spot__kicker">
+              <Sparkles size={14} aria-hidden="true" />
+              {c.kicker}
+            </span>
+          ) : (
+            <span className="books-spot__kicker">
+              {formatCopy(c.kickerFirst, { year: yearName(year) })}
+            </span>
+          )}
           <h3 className="books-spot__title">{heading}</h3>
           {book.subtitleAr ? <p className="books-spot__lead">{book.subtitleAr}</p> : null}
 
@@ -169,7 +208,7 @@ function YearSpot({
                 {c.chosen}{' '}
                 <b>
                   {formatCopy(c.chosenValue, {
-                    title: heading ?? book.titleAr,
+                    title: heading,
                     year: yearName(year),
                     edition: editionName(book),
                   })}

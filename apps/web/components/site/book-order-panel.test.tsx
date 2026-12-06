@@ -45,6 +45,9 @@ const stored = {
 /** What `/api/settings/public` answers — `null` makes the read fail. */
 let liveContact: { instapay: string | null; vodafoneCash: string | null } | null = null;
 
+/** What `/api/book-orders/mine` answers — the student's past orders. */
+let history: BookOrder[] = [];
+
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   apiGet: vi.fn(async (path: string) => {
@@ -52,6 +55,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
       if (!liveContact) throw new Error('settings down');
       return { contact: liveContact };
     }
+    if (path === '/api/book-orders/mine') return history;
     return path === '/api/taxonomy'
       ? {
           // One governorate, so the address form has something to pick. «RS»
@@ -83,6 +87,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   liveContact = null;
+  history = [];
 });
 
 function renderBasket(copies: number) {
@@ -264,5 +269,41 @@ describe('BookOrderPanel — resumed from «كتبي» with only an order id', (
     fireEvent.click(screen.getByRole('button', { name: copy.bookOrder.addressSubmit }));
     expect(await screen.findByText(copy.bookOrder.genericError)).toBeTruthy();
     expect(screen.queryByText('Validation failed')).toBeNull();
+  });
+});
+
+/**
+ * «لو حد كان كاتب العنوان بتاعه والتفاصيل دي تفتحله الصفحة اللي كاتب فيها
+ * عنوانه»: nothing remembered in this browser, but the student ordered a book
+ * before — the address form opens filled from that order, still editable.
+ */
+describe('BookOrderPanel — the address from a past order', () => {
+  function renderNew() {
+    render(
+      <BookOrderPanel
+        items={[{ bookId: BOOK, quantity: 1 }]}
+        itemsCents={15000}
+        shippingRates={{ cairo_giza: 8000, delta: 10000, far: 15000 }}
+        instapay={null}
+        vodafoneCash="+201021196367"
+        onCancel={() => undefined}
+      />,
+    );
+  }
+
+  it('fills the form from the newest order, even a paid one', async () => {
+    history = [
+      { ...stored, fullName: 'اسم قديم', createdAt: '2026-01-01T00:00:00.000Z' } as BookOrder,
+      { ...stored, status: 'paid', createdAt: '2026-11-01T00:00:00.000Z' } as BookOrder,
+    ];
+    renderNew();
+    expect(await screen.findByDisplayValue('طالب تجربة')).toBeTruthy();
+    expect(screen.queryByDisplayValue('اسم قديم')).toBeNull();
+  });
+
+  it('leaves the form blank for a student who never ordered', async () => {
+    renderNew();
+    await screen.findByText('أسيوط');
+    expect(screen.queryByDisplayValue('طالب تجربة')).toBeNull();
   });
 });

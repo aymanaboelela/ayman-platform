@@ -20,6 +20,7 @@ import { copy } from '@ayman/contracts/copy';
 import { formatCopy } from '@ayman/contracts/format';
 import { normalizeEgyptianPhone } from '@ayman/contracts/phone';
 import { TaxonomySchema, type Taxonomy } from '@ayman/contracts/taxonomy';
+import { z } from '@ayman/contracts/zod';
 import { PublicSettingsReadSchema } from '@ayman/contracts/admin/settings';
 import { BookOrderSchema, type BookOrder } from '@ayman/contracts/book-orders';
 import {
@@ -420,11 +421,43 @@ export function BookOrderPanel({
       ? apiGet(`/api/book-orders/${storedOrderId}`, BookOrderSchema)
       : Promise.resolve(null);
 
+    /*
+     * «لو حد كان كاتب العنوان بتاعه والتفاصيل دي تفتحله الصفحة اللي كاتب فيها
+     * عنوانه»: a student who already ordered a book — the term-1 book, say, now
+     * buying the term-2 package — opens the address step FILLED from their
+     * newest order, any status, and edits it if they moved. Before this the
+     * form was blank unless THIS browser still remembered an unpaid order.
+     * The prefill only ever fills; the step is still the address one, so the
+     * destination is on screen before anything is sent.
+     *
+     * `/mine` is authenticated, and `/books` is public: a visitor gets a 401,
+     * which is the same blank form they always got. Never thrown.
+     */
+    const prefill = (from: BookOrder) => {
+      setFullName(from.fullName);
+      setPhone(from.phone);
+      setAltPhone(from.altPhone);
+      setGovernorateCode(from.governorateCode);
+      setCity(from.city);
+      setAddressStreet(from.addressStreet);
+      setAddressBuilding(from.addressBuilding ?? '');
+      setAddressNote(from.addressNote ?? '');
+    };
+    const prefillFromHistory = () =>
+      apiGet('/api/book-orders/mine', z.array(BookOrderSchema))
+        .then((orders) => {
+          if (cancelled) return;
+          const newest = [...orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+          if (newest) prefill(newest);
+        })
+        .catch(() => {});
+
     lookup
-      .then((fetched) => {
+      .then(async (fetched) => {
         if (cancelled) return;
         if (!fetched) {
-          setStep('address');
+          await prefillFromHistory();
+          if (!cancelled) setStep('address');
           return;
         }
         /*
@@ -455,14 +488,7 @@ export function BookOrderPanel({
            * `submitAddress` reuses this order untouched when nothing changed,
            * so opening here costs no extra row.
            */
-          setFullName(fetched.fullName);
-          setPhone(fetched.phone);
-          setAltPhone(fetched.altPhone);
-          setGovernorateCode(fetched.governorateCode);
-          setCity(fetched.city);
-          setAddressStreet(fetched.addressStreet);
-          setAddressBuilding(fetched.addressBuilding ?? '');
-          setAddressNote(fetched.addressNote ?? '');
+          prefill(fetched);
           /*
            * ⚠️ PAYMENT, not the address form — and the summary line on that
            * screen is what makes it affordable.
@@ -482,17 +508,20 @@ export function BookOrderPanel({
            */
           setStep(otherBasket ? 'address' : 'payment');
         } else {
-          // Already `paid`/`shipped` — nothing left to resume.
+          // Already `paid`/`shipped` — nothing left to resume, but the
+          // address it went to is still the best guess for this one.
           clearInProgressBookOrder(storageKey);
+          if (otherBasket) prefill(fetched);
           // …and «إنت طلبت قبل كده» is about THAT basket, not this one.
           setStep(otherBasket ? 'address' : 'alreadyOrdered');
         }
       })
-      .catch(() => {
+      .catch(async () => {
         // Stale id — 404, a reset dev database, whatever. Nothing to resume.
         if (cancelled) return;
         clearInProgressBookOrder(storageKey);
-        setStep('address');
+        await prefillFromHistory();
+        if (!cancelled) setStep('address');
       });
     return () => {
       cancelled = true;

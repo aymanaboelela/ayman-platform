@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { copy } from '@ayman/contracts';
+import { formatCopy } from '@ayman/contracts/format';
 import type { BookCard, BookCatalog } from '@ayman/contracts/books';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiGet } from '@/lib/api';
@@ -41,7 +42,10 @@ function book(overrides: Partial<BookCard> = {}): BookCard {
     comparePriceCents: null,
     pageCount: null,
     term: 'first',
-    year: 2,
+    /* `null`, not a year: a term book WITH a year is lifted out of the shelf
+       into the big per-year card on his stack (`BooksTermSpotlight`, the last
+       block in this file), and every test above it is about the shelf card. */
+    year: null,
     inStock: true,
     forGeneral: true,
     forLanguages: false,
@@ -236,5 +240,59 @@ describe('BooksShop — empty shelves from the server', () => {
     vi.mocked(apiGet).mockClear();
     render(<BooksShop catalog={catalog} instapay={null} vodafoneCash={null} />);
     expect(apiGet).not.toHaveBeenCalledWith('/api/books', expect.anything());
+  });
+});
+
+/**
+ * «كبّر السكشن ده يبقى شبه اللي فوق ويبقى مكتوب فيها أولى ولا تانية»: on his
+ * stack a term book with a year leaves the shelf for ONE card per year, with
+ * عربي/لغات as a choice inside it — never two near-identical shelf cards.
+ */
+describe('BooksShop — per-year cards', () => {
+  const arabic = book({
+    id: '22222222-2222-4222-8222-222222222222',
+    slug: 'programming-y1-ar',
+    titleAr: 'كتاب أولى بكالوريا برمجة عربي',
+    year: 1,
+  });
+  const languages = book({
+    id: '33333333-3333-4333-8333-333333333333',
+    slug: 'programming-y1-en',
+    titleAr: 'كتاب أولى بكالوريا برمجة لغات',
+    year: 1,
+    forGeneral: false,
+    forLanguages: true,
+  });
+
+  it('draws both editions of a year as one card, headed by the year and the term', () => {
+    const { container } = render(
+      <BooksShop catalog={catalogOf(arabic, languages)} instapay={null} vodafoneCash={null} />,
+    );
+
+    const cards = container.querySelectorAll('.books-spot');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.getAttribute('data-term')).toBe('first');
+    expect(cards[0]!.textContent).toContain(copy.catalog.yearChip[1].alt);
+    expect(cards[0]!.textContent).toContain(copy.books.termFirst);
+    // The heading is what the editions share — the edition word is the picker's.
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('كتاب أولى بكالوريا برمجة');
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    // …and nothing left behind on a shelf to be bought twice.
+    expect(container.querySelector('.books-shelf')).toBeNull();
+  });
+
+  it('adds the edition that is picked', () => {
+    render(<BooksShop catalog={catalogOf(arabic, languages)} instapay={null} vodafoneCash={null} />);
+
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp(copy.books.spot.languages) }));
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: formatCopy(copy.books.spot.addCta, { edition: copy.books.spot.languages }),
+      }),
+    );
+
+    expect(screen.getByRole('radio', { name: new RegExp(copy.books.spot.languages) }).textContent).toContain(
+      copy.books.added,
+    );
   });
 });
