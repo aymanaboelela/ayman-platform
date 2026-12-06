@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, Check, Layers, Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, Gift, Layers, Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
 import { copy } from '@ayman/contracts/copy';
 import { formatCopy } from '@ayman/contracts/format';
 import {
@@ -793,6 +793,21 @@ function BookTile({
  *
  * Every figure is the live setting (`catalog.shippingRates`), never a literal.
  */
+/**
+ * «خصم أكتر من كتاب» said up front, beside the delivery line — the cart shows
+ * the row only once a second copy is in, which is exactly too late for the
+ * parent deciding whether to add one. Nothing renders at 0.
+ */
+export function BooksDiscountChip({ cents }: { cents: number }) {
+  if (cents <= 0) return null;
+  return (
+    <p className="books-offer">
+      <Gift size={18} aria-hidden="true" />
+      <span>{formatCopy(c.multiDiscountBadge, { amount: formatEGP(cents) })}</span>
+    </p>
+  );
+}
+
 export function BooksShippingChip({ rates }: { rates: BookShippingRates }) {
   const free = rates.cairo_giza === 0 && rates.delta === 0 && rates.far === 0;
   const floor = minBookShippingCents(rates);

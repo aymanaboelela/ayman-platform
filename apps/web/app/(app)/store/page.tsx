@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { copy } from '@ayman/contracts';
-import { BooksShippingChip, BooksShop } from '@/components/site/books-shop';
+import { BooksDiscountChip, BooksShippingChip, BooksShop } from '@/components/site/books-shop';
 import { getBookCatalogForStudent } from '@/lib/books';
 import { getEntitlements } from '@/lib/entitlements';
 import { getPublicSettingsOrDefaults } from '@/lib/settings';
@@ -94,7 +94,10 @@ export default async function StorePage() {
         {/* The delivery fee on the shelf rather than only at checkout — the
             same call `(site)/books` makes, for the same reason: at these
             prices «٦٥ جنيه شحن» is not fine print. */}
-        <BooksShippingChip rates={catalog.shippingRates} />
+        <div className="books-hero__offers">
+          <BooksShippingChip rates={catalog.shippingRates} />
+          <BooksDiscountChip cents={catalog.multiBookDiscountCents} />
+        </div>
 
         <BooksShop catalog={catalog} instapay={contact.instapay} vodafoneCash={contact.vodafoneCash} />
       </div>

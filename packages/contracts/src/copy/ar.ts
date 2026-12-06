@@ -7575,6 +7575,9 @@ export const copy = {
     discountValue: '− {price}',
     /** The cart's row for `multiBookDiscountCents` — «أكتر من كتاب = خصم». */
     multiDiscount: 'خصم أكتر من كتاب',
+    /** The shop header's offer badge — no «لما تطلب»: an imperative/second
+     *  person verb is masculine (CLAUDE.md §7). {amount} is the live setting. */
+    multiDiscountBadge: 'خصم {amount} ج على الطلب لو فيه أكتر من كتاب',
     /** The «الشحن» row when every zone is 0 — the price already carries it. */
     shippingIncluded: 'مجانًا — شامل في السعر',
     total: 'الإجمالي',
