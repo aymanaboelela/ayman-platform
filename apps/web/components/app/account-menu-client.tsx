@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ChevronDown, MonitorSmartphone, ShieldCheck, UserRound } from 'lucide-react';
+import { ChevronDown, ShieldCheck, UserRound } from 'lucide-react';
 import { copy } from '@ayman/contracts/copy';
 import {
   DropdownMenu,
@@ -91,13 +91,6 @@ export function AccountMenuClient({
           <Link href="/profile">
             <UserRound className="size-4 shrink-0" aria-hidden="true" />
             {copy.nav.profile}
-          </Link>
-        </DropdownMenuItem>
-
-        <DropdownMenuItem asChild>
-          <Link href="/settings/devices">
-            <MonitorSmartphone className="size-4 shrink-0" aria-hidden="true" />
-            {copy.nav.devices}
           </Link>
         </DropdownMenuItem>
 

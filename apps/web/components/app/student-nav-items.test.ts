@@ -25,11 +25,11 @@ describe('activeStudentNav', () => {
     expect(activeStudentNav('/library')?.href).toBe('/library');
   });
 
-  it('prefers the longest matching href', () => {
-    // `/settings/devices` is the only entry under /settings today, but the
-    // rule — not the current table — is what this asserts: were a shorter
-    // `/settings` entry ever added, the deeper one must still win.
-    expect(activeStudentNav('/settings/devices')?.href).toBe('/settings/devices');
+  it('resolves a child path to its parent entry', () => {
+    // No entry is nested under another today (`/settings/devices` was, until
+    // the device list left the student side), so this asserts the prefix half
+    // of the rule: «طلبات الكتب» lights «قسم الكتب».
+    expect(activeStudentNav('/store/orders')?.href).toBe('/store');
   });
 
   it('matches /dashboard exactly and never by prefix', () => {
@@ -44,8 +44,8 @@ describe('activeStudentNav', () => {
   });
 
   it('never returns two entries for one path', () => {
-    // The regression this guards: per-item `startsWith` lets both /courses and
-    // /settings/devices match at once, and two links end up carrying
+    // The regression this guards: per-item `startsWith` lets two entries
+    // match at once, and two links end up carrying
     // aria-current="page" — which tells a screen reader the user is in two
     // places. `activeStudentNav` returning a single item is the fix.
     for (const path of [
@@ -54,7 +54,7 @@ describe('activeStudentNav', () => {
       '/library',
       '/backlog',
       '/playground',
-      '/settings/devices',
+      '/store/orders',
     ]) {
       const matches = STUDENT_NAV.filter((item) => activeStudentNav(path)?.href === item.href);
       expect(matches).toHaveLength(1);
@@ -164,8 +164,8 @@ describe('STUDENT_TABS', () => {
   });
 
   it('never contains a footer row', () => {
-    // «أجهزتي» و«حسابي الشخصي» زيارات مقصودة، مش وجهات يومية — ومكانهم فوتر
-    // الريل. لو واحد فيهم اتعلّم بـ`tab` بالغلط، ده اللي بيقع.
+    // «حسابي الشخصي» زيارة مقصودة، مش وجهة يومية — ومكانها فوتر الريل. لو
+    // اتعلّم بـ`tab` بالغلط، ده اللي بيقع.
     expect(STUDENT_TABS.every((item) => item.footer !== true)).toBe(true);
   });
 

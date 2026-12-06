@@ -28,10 +28,11 @@ import { accountThrottleKey, emailIdentifier, phoneIdentifier, throttleKeyFor } 
  * the old fallback deleted EVERY session of the user, which is "change your
  * password and get thrown out mid-sentence".
  *
- * Revoking stamps `session_devices.revoked_at` and deletes the Better Auth
- * rows behind them — the same two writes `SessionDeviceService.revokeOwn`
- * makes — rather than deleting the device rows: that table is the account's
- * sign-in log, and `device-limit.ts` counts it.
+ * Revoking deletes the Better Auth rows and never the device rows: that
+ * table is the account's sign-in log, and `device-limit.ts` counts it. For
+ * staff it also stamps `session_devices.revoked_at` (what
+ * `SessionDeviceService.revokeOwn` does, freeing the slots); for a student it
+ * does not, because a student must not be able to free their own slots.
  *
  * ## Refusals are codes
  *
@@ -87,10 +88,17 @@ export async function changeOwnPassword(
     });
 
     if (data.revokeOtherSessions && currentSessionId) {
-      await tx.sessionDevice.updateMany({
-        where: { userId, revokedAt: null, sessionId: { not: currentSessionId } },
-        data: { revokedAt: new Date() },
-      });
+      // A STUDENT's own «اخرج من باقي الأجهزة» ends the sessions but leaves
+      // the device rows unstamped, so those devices keep their slots under the
+      // device limit: a stamp here would let a student free slots by changing
+      // their password, the same loophole the «أجهزتي» page was
+      // (`modules/sessions/device-hold.ts`). Only an operator frees a slot.
+      if (action === 'staff:set-password') {
+        await tx.sessionDevice.updateMany({
+          where: { userId, revokedAt: null, sessionId: { not: currentSessionId } },
+          data: { revokedAt: new Date() },
+        });
+      }
       const removed = await tx.session.deleteMany({
         where: { userId, id: { not: currentSessionId } },
       });

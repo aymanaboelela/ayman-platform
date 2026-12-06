@@ -229,9 +229,10 @@ export const auth = betterAuth({
   // ⚠️ `session.cookieCache` is deliberately ABSENT, and enabling it is a
   // security regression, not a performance win. It lets the API trust a signed
   // cookie for its TTL without reading the session row — which is exactly what
-  // makes `DELETE /api/sessions/:id` stop being immediate. That route is the
-  // "أجهزتي" revoke a student uses when they lose a phone; a device they just
-  // cut off would keep working for the length of the cache window. One indexed
+  // makes a device revoke stop being immediate. The operator's «سجّل خروج» on
+  // a student's admin page (`DELETE /api/admin/students/:id/sessions/:device`)
+  // is how a lost phone is cut off; it would keep working for the length of
+  // the cache window. One indexed
   // primary-key read per request is not this platform's bottleneck, and trading
   // a live security control for it is not the trade to make. Decided
   // explicitly — see §3.4 of the design.

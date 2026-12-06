@@ -36,7 +36,7 @@ describe('StudentNavList — re-tapping the current link does not push a duplica
 
 describe('StudentNavFooterList — same guard on the footer group', () => {
   it('prevents default only when the footer link IS the current page', () => {
-    nav.pathname = '/settings/devices';
+    nav.pathname = '/profile';
     render(<StudentNavFooterList />);
     const links = screen.getAllByRole('link');
     expect(links.length).toBeGreaterThan(0);

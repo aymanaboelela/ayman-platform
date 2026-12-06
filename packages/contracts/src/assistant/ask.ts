@@ -144,7 +144,6 @@ export const ASK_ACTION_HREFS: Record<AskActionId, string> = {
   orders: '/store/orders',
   playground: '/playground',
   profile: '/profile',
-  devices: '/settings/devices',
   login: '/login',
   register: '/register',
 };

@@ -91,8 +91,9 @@ export function DrawerMenu({
   /*
     The foot: «كود الكورس» (the `main` row that is not a tab), the marketing
     site, and the account. `/profile` is named rather than derived because the
-    table's `footer` flag also covers «أجهزتي», which goes on the quieter line
-    under the tiles with the theme switch and sign-out.
+    table's `footer` flag can cover more rows (it covered «أجهزتي» until the
+    device list left the student side), and those go on the quieter line under
+    the tiles with the theme switch and sign-out.
   */
   const footLinks = STUDENT_NAV.filter((item) => item.group === 'main' && !item.tab && !item.footer && shown(item));
   const profile = STUDENT_NAV.find((item) => item.href === '/profile');

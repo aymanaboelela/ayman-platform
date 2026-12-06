@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SessionDeviceService } from './session-device.service';
-import { SessionsController } from './sessions.controller';
 
 @Module({
-  controllers: [SessionsController],
+  // No controller: the student's own «أجهزتي» routes were removed — a
+  // student freeing their own device slot was the device-limit loophole
+  // (`./device-hold.ts`). Operators reach this service through
+  // `admin/students`.
   providers: [
     // `SessionDeviceService` is typed against the raw generated
     // `PrismaClient`, not `PrismaService`, so it can also be constructed

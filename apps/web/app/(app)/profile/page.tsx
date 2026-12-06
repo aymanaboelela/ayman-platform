@@ -17,7 +17,6 @@ import { getSession } from '@/lib/session';
 import { StatTile } from '@/components/dashboard/stat-tile';
 import { ActivityFeed } from '@/components/profile/activity-feed';
 import { AvatarForm } from '@/components/profile/avatar-form';
-import { DevicesList } from '@/components/settings/devices-list';
 import { StudentChangePasswordForm } from '@/components/profile/change-password-form';
 import { featureEnabled } from '@/lib/entitlements';
 import { QuizScoreBars } from '@/components/profile/quiz-score-bars';
@@ -38,8 +37,12 @@ const getMe = cache(() => apiGetAuthed('/api/profile/me', ProfileMeSchema));
 
 /**
  * The student's own profile: who they are, a photo they can change, what they
- * have earned, which devices their account is open on, and what they actually
- * did and when.
+ * have earned, and what they actually did and when.
+ *
+ * No device list. «أجهزتك» used to sit beside the activity with a «قفل
+ * الجهاز» on every row, and students used it to walk around the device limit
+ * — close one, sign in on a third, close that, back again. Only an operator
+ * frees a slot now (`apps/api/src/modules/sessions/device-hold.ts`).
  *
  * ## Four independent Suspense boundaries
  *
@@ -47,11 +50,6 @@ const getMe = cache(() => apiGetAuthed('/api/profile/me', ProfileMeSchema));
  * its own. A slow activity query must not hold up the avatar — this is the
  * same rule the shell follows for the rail and the account menu, and the
  * reason `(app)/layout.tsx` is not allowed to `await` anything.
- *
- * Devices are the exception in the other direction: `<DevicesList>` is a
- * client component that owns its own fetch, because the list is mutable from
- * the page (revoking a device) and re-rendering the server tree for that would
- * be a round trip to change one row.
  *
  * ## No new summary endpoint
  *
@@ -114,7 +112,7 @@ export default function ProfilePage() {
         `white-space: nowrap`, so its min-content is the WHOLE title) and a
         `shrink-0` 133px timestamp — measured on production, 505px of
         min-content inside a 380px container. The column took the 505 and the
-        whole «سجل نشاطك» / «أجهزتك» pair sat 109px off the inline start, with
+        whole «سجل نشاطك» / side column pair sat 109px off the inline start, with
         nothing above it scrolling, so it could not even be swiped to.
 
         `minmax(0, 1fr)` floors the track at zero, so the column is the
@@ -138,13 +136,9 @@ export default function ProfilePage() {
           </Suspense>
         </section>
 
-        <aside>
-          <h2 className="mb-1 text-[length:var(--fs-title-3)] font-medium text-fg">
-            {c.devicesTitle}
-          </h2>
-          <p className="mb-4 text-[length:var(--fs-text-sm)] text-fg-muted">{c.devicesSubtitle}</p>
-          <DevicesList />
-
+        {/* `mt-0` on the card: it carries `mt-8` for sitting under another
+            block, and it is the column's first block now. */}
+        <aside className="[&>:first-child]:mt-0">
           <Suspense fallback={null}>
             <PasswordSection />
           </Suspense>
@@ -155,8 +149,8 @@ export default function ProfilePage() {
 }
 
 /**
- * «تغيير كلمة السر», under the devices — the two things on this page about
- * who can get into the account. The «نسيت كلمة السر الحالية؟» link follows
+ * «تغيير كلمة السر» — the one thing on this page about who can get into the
+ * account. The «نسيت كلمة السر الحالية؟» link follows
  * the login page's rule exactly (`login/page.tsx`): only where the stack has
  * the feature AND a Turnstile key, since `/forgot-password` is a 404 without
  * them.
