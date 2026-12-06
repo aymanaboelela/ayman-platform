@@ -194,6 +194,7 @@ export function BookOrderPanel({
   courseId,
   items,
   itemsCents,
+  discountCents = 0,
   shippingRates,
   instapay: cachedInstapay,
   vodafoneCash: cachedVodafoneCash,
@@ -228,6 +229,12 @@ export function BookOrderPanel({
    * the same table when the order is written.
    */
   itemsCents: number;
+  /**
+   * The multi-book discount the basket earned (`bookMultiDiscountCents`) —
+   * quoted live on the address step; once the order exists its own frozen
+   * `discountCents` is shown, which the API computed by the same rule.
+   */
+  discountCents?: number;
   /** The three zone rates, from `GET /api/books`. See `bookShippingCentsFor`. */
   shippingRates: BookShippingRates;
   /** E.164, or `null` when the admin has not configured one yet. */
@@ -320,7 +327,7 @@ export function BookOrderPanel({
   const shippingQuoteCents = governorateCode
     ? bookShippingCentsFor(governorateCode, shippingRates)
     : null;
-  const quotedTotalCents = itemsCents + (shippingQuoteCents ?? 0);
+  const quotedTotalCents = itemsCents + (shippingQuoteCents ?? 0) - discountCents;
   const [city, setCity] = useState('');
   const [addressStreet, setAddressStreet] = useState('');
   const [addressBuilding, setAddressBuilding] = useState('');
@@ -879,7 +886,7 @@ export function BookOrderPanel({
       subtotalCents={frozen ? order.itemsCents : itemsCents}
       shippingCents={frozen ? order.shippingCents : shippingQuoteCents}
       zone={summaryZone}
-      discountCents={frozen ? order.discountCents : 0}
+      discountCents={frozen ? order.discountCents : discountCents}
       open={summaryOpen}
       onToggle={() => setSummaryOpen((open) => !open)}
     />
@@ -892,7 +899,7 @@ export function BookOrderPanel({
   ) : shippingQuoteCents === null ? (
     <>
       {formatCopy(copy.books.totalFrom, {
-        price: formatEGP(itemsCents + minBookShippingCents(shippingRates)),
+        price: formatEGP(itemsCents + minBookShippingCents(shippingRates) - discountCents),
       })}{' '}
       <span className="bco-money__unit">{copy.books.currencyShort}</span>
     </>

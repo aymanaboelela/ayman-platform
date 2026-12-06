@@ -74,6 +74,7 @@ function catalogOf(...books: BookCard[]): BookCatalog {
        zone then passes every assertion here. */
     shippingCents: 8_000,
     shippingRates: { cairo_giza: 8_000, delta: 10_000, far: 15_000 },
+    multiBookDiscountCents: 0,
     total: books.length,
   };
 }
@@ -294,5 +295,33 @@ describe('BooksShop — per-year cards', () => {
     expect(screen.getByRole('radio', { name: new RegExp(copy.books.spot.languages) }).textContent).toContain(
       copy.books.added,
     );
+  });
+});
+
+/**
+ * «اللي يشتري أكتر من كتاب هيتعمله خصم ٥٠» with «السعر بالشحن»: the basket
+ * shows the discount row once there are two copies, and a shipping row that
+ * says it is included rather than «على حسب المحافظة».
+ */
+describe('BooksShop — multi-book discount, shipping included', () => {
+  it('takes the discount off from the second copy, and only once', () => {
+    const shop = {
+      ...catalogOf(book({ priceCents: 28_000 })),
+      shippingRates: { cairo_giza: 0, delta: 0, far: 0 },
+      multiBookDiscountCents: 5_000,
+    };
+    const { container } = render(<BooksShop catalog={shop} instapay={null} vodafoneCash={null} />);
+
+    fireEvent.click(screen.getByRole('button', { name: copy.books.add }));
+    expect(container.querySelector('.books-cart__row--discount')).toBeNull();
+
+    fireEvent.click(screen.getAllByRole('button', { name: copy.books.add })[0]!);
+    const discount = container.querySelector('.books-cart__row--discount');
+    expect(discount?.textContent).toContain('50');
+    expect(screen.getAllByText(copy.books.shippingIncluded).length).toBeGreaterThan(0);
+    // 2 × 280 − 50, and no «من» floor when delivery is in the price.
+    const total = container.querySelector('.books-cart__row--total')!;
+    expect(total.textContent).toContain('510');
+    expect(total.textContent).not.toContain('من');
   });
 });

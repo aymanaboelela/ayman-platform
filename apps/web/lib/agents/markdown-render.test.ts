@@ -182,6 +182,7 @@ describe('every markdown document', () => {
 const bookCatalog = (overrides: Partial<BookCatalog> = {}): BookCatalog => ({
   shippingCents: 8000,
   shippingRates: { cairo_giza: 8_000, delta: 10_000, far: 15_000 },
+  multiBookDiscountCents: 0,
   total: 1,
   shelves: [
     {
@@ -444,6 +445,7 @@ describe('renderBooksMarkdown', () => {
       shelves: [],
       shippingCents: 8_000,
       shippingRates: { cairo_giza: 8_000, delta: 10_000, far: 15_000 },
+      multiBookDiscountCents: 0,
       total: 0,
     });
     expect(markdown).toContain(copy.books.empty);

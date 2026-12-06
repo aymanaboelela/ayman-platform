@@ -288,6 +288,13 @@ export const BookCatalogSchema = z.object({
   /** The three zone rates, so the cart can re-quote the total the instant the
    *  student picks a governorate rather than after a round trip. */
   shippingRates: BookShippingRatesSchema,
+  /**
+   * «اللي يشتري أكتر من كتاب هيتعمله خصم ٥٠ جنيه» — taken off an order of two
+   * copies or more, once. `0` is «no such offer», which is every stack until
+   * an admin sets it; `.default(0)` so a payload cached before the field
+   * existed still parses. See `bookMultiDiscountCents`.
+   */
+  multiBookDiscountCents: z.number().int().min(0).default(0),
   total: z.number().int().min(0),
 });
 export type BookCatalog = z.infer<typeof BookCatalogSchema>;
@@ -386,6 +393,22 @@ export type BookOrderTotals = z.infer<typeof BookOrderTotalsSchema>;
  * something to ship. An empty cart is 0 and not 65 — quoting a delivery fee for
  * nothing is how a cart that failed to load starts asking for money.
  */
+/**
+ * The multi-book discount an order earns: the stack's fixed amount when it
+ * holds two copies or more (two titles, or the same title twice), else 0.
+ * ONCE per order, not per extra book — «٥٠ مرة واحدة على الطلب».
+ *
+ * One function for the cart, the checkout and the API, for the reason
+ * `bookOrderTotals` is one function: the server writes what the screen quoted.
+ */
+export function bookMultiDiscountCents(
+  lines: readonly { quantity: number }[],
+  discountCents: number,
+): number {
+  const copies = lines.reduce((sum, line) => sum + line.quantity, 0);
+  return copies >= 2 ? Math.max(discountCents, 0) : 0;
+}
+
 export function bookOrderTotals(
   lines: readonly { unitPriceCents: number; quantity: number }[],
   shippingCents: number,

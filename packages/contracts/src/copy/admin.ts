@@ -5723,6 +5723,8 @@ const admin = {
     shippingSettingLabel: 'الشحن (ج)',
     shippingSettingSave: 'احفظ',
     /** What the COURIER charges per parcel — feeds «مكسب الكتب», not the cart. */
+    multiDiscountLabel: 'خصم لو الطلب فيه أكتر من كتاب (ج)',
+    multiDiscountHint: 'بيتخصم مرة واحدة من أي طلب فيه كتابين أو أكتر. ٠ = مفيش خصم.',
     courierCostLabel: 'الشحن بيكلفني كام للطرد (ج)',
     courierCostHint:
       'اللي بتدفعه لشركة الشحن على الطرد الواحد. الطالب مش بيشوفه — بيتخصم من مكسب الكتب في الحسابات. سيبه فاضي لو مش عايز تحسبه.',

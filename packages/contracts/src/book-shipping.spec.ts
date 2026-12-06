@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BOOK_SHIPPING_CENTS,
   DEFAULT_BOOK_SHIPPING_RATES,
+  bookMultiDiscountCents,
   bookOrderTotals,
   bookShippingCentsFor,
   bookShippingZoneOf,
@@ -131,5 +132,31 @@ describe('BOOK_SHIPPING_CENTS', () => {
   it('is no longer any zone’s price', () => {
     const rates = DEFAULT_BOOK_SHIPPING_RATES;
     expect(Object.values(rates)).not.toContain(BOOK_SHIPPING_CENTS);
+  });
+});
+
+/**
+ * «اللي يشتري أكتر من كتاب هيتعمله خصم ٥٠ جنيه» — once per order, from the
+ * second copy, whatever the titles.
+ */
+describe('bookMultiDiscountCents', () => {
+  it('is nothing for one copy, the fixed amount for two or more', () => {
+    expect(bookMultiDiscountCents([{ quantity: 1 }], 5_000)).toBe(0);
+    expect(bookMultiDiscountCents([{ quantity: 1 }, { quantity: 1 }], 5_000)).toBe(5_000);
+    expect(bookMultiDiscountCents([{ quantity: 2 }], 5_000)).toBe(5_000);
+    // Once per order, not per extra book.
+    expect(bookMultiDiscountCents([{ quantity: 3 }, { quantity: 1 }], 5_000)).toBe(5_000);
+  });
+
+  it('is nothing on a stack with no offer', () => {
+    expect(bookMultiDiscountCents([{ quantity: 4 }], 0)).toBe(0);
+  });
+
+  it('comes off the total through bookOrderTotals', () => {
+    const lines = [
+      { unitPriceCents: 48_000, quantity: 1 },
+      { unitPriceCents: 28_000, quantity: 1 },
+    ];
+    expect(bookOrderTotals(lines, 0, bookMultiDiscountCents(lines, 5_000)).totalCents).toBe(71_000);
   });
 });

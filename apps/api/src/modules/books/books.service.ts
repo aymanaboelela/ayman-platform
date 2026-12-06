@@ -203,6 +203,7 @@ export class BooksService {
          moment the order is written. */
       shippingCents: minBookShippingCents(shippingRates),
       shippingRates,
+      multiBookDiscountCents: await this.multiBookDiscountCents(),
       total: rows.length,
     };
   }
@@ -224,6 +225,12 @@ export class BooksService {
   async shippingRates(): Promise<BookShippingRates> {
     const settings = await this.settings.read();
     return settings.store?.shippingRates ?? DEFAULT_BOOK_SHIPPING_RATES;
+  }
+
+  /** The multi-book discount in force, in piastres — `0` when there is none. */
+  async multiBookDiscountCents(): Promise<number> {
+    const settings = await this.settings.read();
+    return settings.store?.multiBookDiscountCents ?? 0;
   }
 
   // ── admin ───────────────────────────────────────────────────────────────
