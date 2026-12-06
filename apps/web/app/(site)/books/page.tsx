@@ -5,7 +5,7 @@ import { copy } from '@ayman/contracts';
 import { subjectCopy } from '@ayman/contracts/copy/subject';
 import { bySubject } from '@/lib/subject-copy';
 import { JsonLd } from '@/components/seo/json-ld';
-import { BooksShippingChip, BooksShop } from '@/components/site/books-shop';
+import { BooksDiscountChip, BooksShippingChip, BooksShop } from '@/components/site/books-shop';
 import { getBookCatalogOrEmpty } from '@/lib/books';
 import { getEntitlements } from '@/lib/entitlements';
 import { bookListJsonLd, breadcrumbJsonLd } from '@/lib/seo/jsonld';
@@ -121,7 +121,16 @@ export default async function BooksPage() {
             everywhere it becomes a different sentence entirely, and only the
             numbers can decide that. See `copy.books.shippingHeadline`.
           */}
-          <BooksShippingChip rates={catalog.shippingRates} />
+          {/* Not on the fallback (`total === 0`): `next build` has no API,
+              so the build's cached catalogue carries the DEFAULT zone rates,
+              and «٨٠ · ١٠٠ · ١٥٠» stayed on this page well after a deploy
+              on a stack whose delivery is free. No card beats a wrong one. */}
+          {catalog.total > 0 ? (
+            <div className="books-hero__offers">
+              <BooksShippingChip rates={catalog.shippingRates} />
+              <BooksDiscountChip cents={catalog.multiBookDiscountCents} />
+            </div>
+          ) : null}
         </div>
       </section>
 

@@ -20,9 +20,8 @@ const c = copy.books.show;
  * year's card open on that edition (`YearSpot` reads the hash). Contents,
  * basket and checkout all live there.
  *
- * The book behind a year's buttons is the NEWEST term on sale for it (term 2
- * when it exists, else term 1) — the one people are coming to buy; the other
- * term is one scroll away on the same page. Server component: no client JS on
+ * Each year card holds both terms, term 1 on top and term 2 under it, each
+ * with its own pair of edition buttons. Server component: no client JS on
  * the landing's LCP path, the trade `<BooksStrip>` documents.
  */
 export function BooksShowcase({
@@ -37,10 +36,17 @@ export function BooksShowcase({
   ctaLabel?: string;
 }) {
   const groups = groupByTermYear(books);
-  // `groupByTermYear` puts term 2 first, so the first group per year is the newest.
+  /* One card per YEAR holding BOTH terms — «الترم الأول وتحتها الترم
+     التاني»: term 1 on top, term 2 under it, each with its own pair of
+     edition buttons and price. */
   const years = [...new Set(groups.map((group) => group.year))]
     .sort((a, b) => a - b)
-    .map((year) => groups.find((group) => group.year === year)!);
+    .map((year) => ({
+      year,
+      terms: groups
+        .filter((group) => group.year === year)
+        .sort((a, b) => (a.term === 'first' ? -1 : 1) - (b.term === 'first' ? -1 : 1)),
+    }));
 
   return (
     <section className="site-section books-show" id="books-strip">
@@ -59,8 +65,8 @@ export function BooksShowcase({
         </header>
 
         <div className="books-pick">
-          {years.map((group) => (
-            <YearDoor key={group.year} group={group} />
+          {years.map(({ year, terms }) => (
+            <YearDoor key={year} year={year} terms={terms} />
           ))}
         </div>
       </div>
@@ -81,35 +87,39 @@ function Price({ editions }: { editions: readonly BookCard[] }) {
   );
 }
 
-function YearDoor({ group }: { group: BookTermGroup }) {
+function YearDoor({ year, terms }: { year: number; terms: BookTermGroup[] }) {
   return (
-    <div className="books-pick__year" data-year={group.year}>
-      <div className="books-pick__head">
-        <span className="books-pick__name">{yearName(group.year)}</span>
-        <span className="books-pick__term">
-          {group.term === 'second' ? <Sparkles size={13} aria-hidden="true" /> : null}
-          {termName(group.term)}
-        </span>
-        <Price editions={group.editions} />
-      </div>
-      <div className="books-pick__editions">
-        {group.editions.map((book) => (
-          <Link
-            key={book.id}
-            href={`/books#book-${book.slug}`}
-            className={`books-pick__edition${isLanguages(book) ? ' is-languages' : ''}`}
-            aria-label={`${yearName(group.year)} — ${editionName(book)} — ${termName(group.term)}`}
-          >
-            <span className="books-pick__thumb">
-              {book.coverKey ? (
-                <Image src={mediaUrl(book.coverKey)} alt="" fill sizes="5rem" className="books-pick__img" />
-              ) : null}
+    <div className="books-pick__year" data-year={year}>
+      <span className="books-pick__name">{yearName(year)}</span>
+      {terms.map((group) => (
+        <div key={group.term} className="books-pick__row" data-term={group.term}>
+          <div className="books-pick__head">
+            <span className="books-pick__term">
+              {group.term === 'second' ? <Sparkles size={13} aria-hidden="true" /> : null}
+              {termName(group.term)}
             </span>
-            <span className="books-pick__edition-name">{editionName(book)}</span>
-            <ArrowLeft size={18} aria-hidden="true" className="books-pick__arrow" />
-          </Link>
-        ))}
-      </div>
+            <Price editions={group.editions} />
+          </div>
+          <div className="books-pick__editions">
+            {group.editions.map((book) => (
+              <Link
+                key={book.id}
+                href={`/books#book-${book.slug}`}
+                className={`books-pick__edition${isLanguages(book) ? ' is-languages' : ''}`}
+                aria-label={`${yearName(year)} — ${termName(group.term)} — ${editionName(book)}`}
+              >
+                <span className="books-pick__thumb">
+                  {book.coverKey ? (
+                    <Image src={mediaUrl(book.coverKey)} alt="" fill sizes="5rem" className="books-pick__img" />
+                  ) : null}
+                </span>
+                <span className="books-pick__edition-name">{editionName(book)}</span>
+                <ArrowLeft size={18} aria-hidden="true" className="books-pick__arrow" />
+              </Link>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

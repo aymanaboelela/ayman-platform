@@ -155,7 +155,7 @@ describe('BooksStrip — the year/edition doors', () => {
       priceCents: 15000,
     });
 
-  it('draws one card per year, newest term first, and a door per edition', async () => {
+  it('draws one card per year, term 1 on top and term 2 under it, a door per edition', async () => {
     getBookCatalogOrEmpty.mockResolvedValue(
       catalogOf(term1(1, false), term1(2, true), pack(3, false), pack(4, true)),
     );
@@ -165,15 +165,33 @@ describe('BooksStrip — the year/edition doors', () => {
     const years = [...container.querySelectorAll('.books-pick__year')];
     expect(years.map((el) => el.getAttribute('data-year'))).toEqual(['1', '2']);
 
-    // أولى has only term-1 books on sale → its doors open term 1.
+    // أولى has only term-1 books on sale → one row.
     const y1 = [...years[0]!.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(y1).toEqual(['/books#book-y1-1', '/books#book-y1-2']);
-    // تانية has a term-2 package → its doors open the package, not term 1.
+    // تانية's term-1 row would sit above its term-2 package row; here it only
+    // has the package, so one row of two doors.
+    const y2rows = [...years[1]!.querySelectorAll('.books-pick__row')].map((row) => row.getAttribute('data-term'));
+    expect(y2rows).toEqual(['second']);
     const y2 = [...years[1]!.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(y2).toEqual(['/books#book-pack-3', '/books#book-pack-4']);
     expect(years[1]!.textContent).toContain(copy.books.termSecond);
-    expect(years[1]!.textContent).toContain('عربي');
-    expect(years[1]!.textContent).toContain('لغات');
     expect(screen.queryByText('كتاب رقم 1')).toBeNull();
+  });
+
+  it('puts «الترم الأول» above «الترم التاني» inside the same year', async () => {
+    const y2t1 = (n: number, languages: boolean) =>
+      book(n, {
+        slug: `y2t1-${n}`,
+        titleAr: `كتاب تانية بكالوريا برمجة ${languages ? 'لغات' : 'عربي'}`,
+        year: 2,
+        forGeneral: !languages,
+        forLanguages: languages,
+      });
+    getBookCatalogOrEmpty.mockResolvedValue(catalogOf(pack(3, false), pack(4, true), y2t1(5, false), y2t1(6, true)));
+    const { container } = render(await BooksStrip({ limit: 1 }));
+
+    const rows = [...container.querySelectorAll('.books-pick__year[data-year="2"] .books-pick__row')];
+    expect(rows.map((row) => row.getAttribute('data-term'))).toEqual(['first', 'second']);
+    expect(rows[0]!.textContent).toContain(copy.books.termFirst);
   });
 });
