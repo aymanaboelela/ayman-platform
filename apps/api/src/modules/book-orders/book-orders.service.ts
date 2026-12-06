@@ -39,9 +39,10 @@ import type { AdminBookOrderPatchInput } from '@ayman/contracts/admin/books';
 import {
   BULK_NOT_HELD_REASON,
   bookOrderRef,
+  bookOrderTermWord,
   bookOrderYearWord,
 } from '@ayman/contracts/admin/book-orders';
-import { bookOrderTotals, bookShippingCentsFor } from '@ayman/contracts/books';
+import { bookMultiDiscountCents, bookOrderTotals, bookShippingCentsFor, type BookTerm } from '@ayman/contracts/books';
 import { toAsciiDigits } from '@ayman/contracts/phone';
 import { streamChoiceOf } from '@ayman/contracts/content';
 import { copy } from '@ayman/contracts/copy';
@@ -176,7 +177,9 @@ const ORDER_ITEM_SELECT = {
     /* `year` alongside the two stream flags, and for the same reason: the
        owner asked to SEE «أولى/تانية» beside each line, and on a cart order the
        order's own course is null so there is nowhere else it could come from. */
-    book: { select: { forGeneral: true, forLanguages: true, year: true } },
+    /* `term` for the same reason again: «الترم الأول / التاني» beside each
+       line, since the two terms' books share a year and nearly a title. */
+    book: { select: { forGeneral: true, forLanguages: true, year: true, term: true } },
   },
 } as const;
 
@@ -186,7 +189,7 @@ interface OrderLineRow {
   titleAr: string;
   unitPriceCents: number;
   quantity: number;
-  book: { forGeneral: boolean; forLanguages: boolean; year: number | null } | null;
+  book: { forGeneral: boolean; forLanguages: boolean; year: number | null; term: BookTerm } | null;
 }
 
 /** `ORDER_ITEM_SELECT` → the wire shape, in one place. */
@@ -199,6 +202,7 @@ function toOrderLine(item: OrderLineRow) {
     forGeneral: item.book?.forGeneral ?? null,
     forLanguages: item.book?.forLanguages ?? null,
     year: item.book?.year ?? null,
+    term: item.book?.term ?? null,
   };
 }
 
@@ -796,6 +800,8 @@ export class BookOrdersService {
     const totals = bookOrderTotals(
       priced.lines,
       bookShippingCentsFor(input.governorateCode, await this.books.shippingRates()),
+      // «أكتر من كتاب = خصم» — read here too, never posted by the form.
+      bookMultiDiscountCents(priced.lines, await this.books.multiBookDiscountCents()),
     );
 
     /**
@@ -3665,6 +3671,7 @@ export class BookOrdersService {
       { header: 'العدد', key: 'quantity', width: 8 },
       { header: 'الكورس', key: 'courseTitle', width: 28 },
       { header: 'الصف', key: 'year', width: 8 },
+      { header: 'الترم', key: 'term', width: 14 },
       /* «عربي», not «عام». The VALUES here come from `copy.stream.*` and
          `copy.stream.general` is «عربي» — the header used to say «عام» while
          the cells under it said «عربي», on the one column a print shop reads to
@@ -3925,6 +3932,10 @@ export class BookOrdersService {
        * catalogue; blank when neither exists, which is honest.
        */
       const courseStream = row.course ? streamLabel[streamChoiceOf(row.course)] : '';
+      /* A course-page order with no catalogue row behind its line: course
+         books are the term-1 book («كتاب الكورس»), so that is the honest
+         fallback; a cart order has no course and gets nothing. */
+      const courseTerm = row.course ? (bookOrderTermWord('first') ?? '') : '';
       const address = {
         courseTitle: row.course?.title ?? '',
         /* ⚠️ The ORDER's fallback only. The real answer is per LINE and is
@@ -3965,6 +3976,7 @@ export class BookOrdersService {
                 title: row.course?.bookTitle ?? row.course?.title ?? 'طلب من غير كتاب مسجّل',
                 quantity: 1,
                 year: address.year,
+                term: courseTerm,
                 stream: courseStream,
               },
             ]
@@ -3976,6 +3988,7 @@ export class BookOrdersService {
                  and the row it is reconciled against can never name a
                  different book. */
               year: item.book?.year ?? address.year,
+              term: item.book ? (bookOrderTermWord(item.book.term) ?? '') : courseTerm,
               stream: item.book ? streamLabel[streamChoiceOf(item.book)] : courseStream,
             }));
 
@@ -4014,6 +4027,7 @@ export class BookOrdersService {
           ...address,
           bookTitle: parcelItems[0]!.title,
           quantity: 1,
+          term: courseTerm,
           stream: courseStream,
         });
         continue;
@@ -4034,6 +4048,7 @@ export class BookOrdersService {
            * that is acted on before anything is printed.
            */
           year: item.book?.year ?? address.year,
+          term: item.book ? (bookOrderTermWord(item.book.term) ?? '') : courseTerm,
           bookTitle: item.titleAr,
           quantity: item.quantity,
           stream: item.book ? streamLabel[streamChoiceOf(item.book)] : courseStream,

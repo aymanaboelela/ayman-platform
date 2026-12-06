@@ -687,6 +687,13 @@ export const StoreSettingsSchema = z
      */
     shippingRates: BookShippingRatesSchema.prefault({}),
     /**
+     * «اللي يشتري أكتر من كتاب هيتعمله خصم ٥٠ جنيه» — off any book order of
+     * two copies or more, once per order (`bookMultiDiscountCents`). `0` = no
+     * offer, the default on every stack; a setting rather than a constant so
+     * the amount moves without a deploy, like the delivery rates above.
+     */
+    multiBookDiscountCents: z.number().int().min(0).max(50_000).default(0),
+    /**
      * What ONE parcel actually costs the owner at the courier — «الشحن كله
      * ١٠٠» — whatever zone fee the student was charged.
      *

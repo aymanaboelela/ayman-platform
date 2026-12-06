@@ -3,7 +3,7 @@ import { MapPin, Phone } from 'lucide-react';
 import { copy } from '@ayman/contracts/copy/admin';
 import { formatCopy } from '@ayman/contracts/format';
 import type { AdminBookOrderRow } from '@ayman/contracts/admin/book-orders';
-import { bookOrderYearWord } from '@ayman/contracts/admin/book-orders';
+import { bookOrderTermWord, bookOrderYearWord } from '@ayman/contracts/admin/book-orders';
 import type { AdminBookRow } from '@ayman/contracts/admin/books';
 import { bookOrderDate, type BookOrderStatus } from '@ayman/contracts/book-orders';
 import { cn } from '@ayman/ui';
@@ -300,12 +300,21 @@ export function BookOrderCard({
               {formatEGP(row.amountCents)} ج
             </p>
             <p className="text-[length:var(--fs-text-xs)] tabular-nums text-fg-faint">
-              {formatCopy(row.discountCents > 0 ? c.breakdownWithDiscount : c.breakdown, {
+              {formatCopy(
+                row.shippingCents === 0
+                  ? row.discountCents > 0
+                    ? c.breakdownFreeShippingWithDiscount
+                    : c.breakdownFreeShipping
+                  : row.discountCents > 0
+                    ? c.breakdownWithDiscount
+                    : c.breakdown,
+                {
                 items: formatEGP(row.itemsCents),
                 shipping: formatEGP(row.shippingCents),
                 discount: formatEGP(row.discountCents),
                 total: formatEGP(row.amountCents),
-              })}
+                },
+              )}
             </p>
             {/* ٠ ج with nobody having said «مجاني» — the badge IS the button
                 that answers the question it asks. */}
@@ -323,6 +332,7 @@ export function BookOrderCard({
             const stream = bookLineStream(item, row);
             const year = item.year ?? row.courseYear;
             const yearWord = year != null && year >= 1 && year <= 3 ? bookOrderYearWord(year) : null;
+            const termWord = bookOrderTermWord(item.term);
             return (
               <li
                 key={`${item.bookId ?? 'custom'}-${index}`}
@@ -337,6 +347,20 @@ export function BookOrderCard({
                   {item.titleAr}
                 </span>
                 {yearWord ? <Chip>{formatCopy(c.yearOption, { year: yearWord })}</Chip> : null}
+                {/* Coloured, unlike the year: a term-1 and a term-2 book of the
+                    same year are near-identical titles, and this chip is what
+                    stops the wrong stack going in the box. */}
+                {termWord ? (
+                  <Chip
+                    className={
+                      item.term === 'second'
+                        ? 'border-accent/40 bg-accent/12 font-semibold text-accent-text'
+                        : 'border-info/40 bg-info/10 font-semibold text-info'
+                    }
+                  >
+                    {termWord}
+                  </Chip>
+                ) : null}
                 {stream ? <StreamBadge forGeneral={stream.forGeneral} forLanguages={stream.forLanguages} /> : null}
               </li>
             );

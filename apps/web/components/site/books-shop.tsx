@@ -7,6 +7,7 @@ import { formatCopy } from '@ayman/contracts/format';
 import {
   BookCatalogSchema,
   MAX_BOOK_QUANTITY,
+  bookMultiDiscountCents,
   bookOrderTotals,
   minBookShippingCents,
   type BookCard,
@@ -202,7 +203,15 @@ export function BooksShop({
   const totals = bookOrderTotals(
     lines.map((line) => ({ unitPriceCents: line.book.priceCents, quantity: line.quantity })),
     0,
+    // «أكتر من كتاب = خصم ٥٠» — the same rule the API applies when it writes the order.
+    bookMultiDiscountCents(lines, catalog.multiBookDiscountCents),
   );
+  /* All three zones at 0 is «السعر شامل الشحن»: the basket stops saying «على
+     حسب المحافظة» for a fee that is nothing everywhere. */
+  const shippingIncluded =
+    catalog.shippingRates.cairo_giza === 0 &&
+    catalog.shippingRates.delta === 0 &&
+    catalog.shippingRates.far === 0;
 
   const bookCount = lines.reduce((sum, line) => sum + line.quantity, 0);
 
@@ -303,7 +312,8 @@ export function BooksShop({
                 الإجمالي ٥٠٠» under «٥٠٠» — and still never said that the
                 courier is on top. */}
             <span className="books-bar__detail">
-              {formatCopy(c.shelfCount, { n: bookCount })} · {c.shipping} {c.shippingByGovernorate}
+              {formatCopy(c.shelfCount, { n: bookCount })} · {c.shipping}{' '}
+              {shippingIncluded ? c.shippingIncluded : c.shippingByGovernorate}
             </span>
           </div>
           <button type="button" className="books-bar__cta" onClick={() => setCheckingOut(true)}>
@@ -377,7 +387,7 @@ export function BooksShop({
                   ))}
                 </ul>
 
-                <Totals totals={totals} fromShippingCents={fromShippingCents} />
+                <Totals totals={totals} fromShippingCents={fromShippingCents} shippingIncluded={shippingIncluded} />
 
                 <button
                   type="button"
@@ -435,6 +445,7 @@ export function BooksShop({
               unitCents: line.book.priceCents,
             }))}
             itemsCents={totals.itemsCents}
+            discountCents={totals.discountCents}
             shippingRates={catalog.shippingRates}
             instapay={instapay}
             vodafoneCash={vodafoneCash}
@@ -458,9 +469,11 @@ export function BooksShop({
 function Totals({
   totals,
   fromShippingCents,
+  shippingIncluded,
 }: {
   totals: ReturnType<typeof bookOrderTotals>;
   fromShippingCents: number;
+  shippingIncluded: boolean;
 }) {
   return (
     <div className="books-cart__totals">
@@ -468,16 +481,24 @@ function Totals({
         <span>{c.subtotal}</span>
         <span>{formatEGP(totals.itemsCents)}</span>
       </div>
+      {totals.discountCents > 0 ? (
+        <div className="books-cart__row books-cart__row--discount">
+          <span>{c.multiDiscount}</span>
+          <bdi dir="ltr">{formatCopy(c.discountValue, { price: formatEGP(totals.discountCents) })}</bdi>
+        </div>
+      ) : null}
       <div className="books-cart__row">
         <span>{c.shipping}</span>
-        <span>{c.shippingByGovernorate}</span>
+        <span>{shippingIncluded ? c.shippingIncluded : c.shippingByGovernorate}</span>
       </div>
       <div className="books-cart__row books-cart__row--total">
         <span>{c.total}</span>
         <span>
-          {formatCopy(c.totalFrom, {
-            price: formatEGP(totals.itemsCents + fromShippingCents),
-          })}
+          {shippingIncluded
+            ? formatEGP(totals.totalCents)
+            : formatCopy(c.totalFrom, {
+                price: formatEGP(totals.totalCents + fromShippingCents),
+              })}
         </span>
       </div>
     </div>
@@ -781,8 +802,20 @@ export function BooksShippingChip({ rates }: { rates: BookShippingRates }) {
     { key: 'far', label: c.shippingZoneFar, cents: rates.far },
   ] as const;
 
+  /* Free everywhere → no card at all, one slim line. «شيل دي، التوصيل
+     مجاني»: a panel built to explain three zone prices has nothing left to
+     explain, but the student must still read that delivery costs nothing. */
+  if (free) {
+    return (
+      <p className="books-ship-free">
+        <Truck size={18} aria-hidden="true" />
+        <span>{c.shippingFreeOnce}</span>
+      </p>
+    );
+  }
+
   return (
-    <div className={`books-ship${free ? ' books-ship--free' : ''}`}>
+    <div className="books-ship">
       <div className="books-ship__head">
         <span className="books-ship__icon" aria-hidden="true">
           <Truck size={20} />

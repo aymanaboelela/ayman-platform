@@ -139,6 +139,7 @@ export async function deleteBookAction(id: string): Promise<ActionResult> {
 export async function setBookShippingAction(
   shippingRates: BookShippingRates,
   courierCostCents: number | null,
+  multiBookDiscountCents: number,
 ): Promise<ActionResult> {
   try {
     /*
@@ -154,7 +155,9 @@ export async function setBookShippingAction(
     /* `courierCostCents` rides in the same PATCH — the jsonb is replaced
        wholesale, so leaving it out would reset it to «مش متحدد» on every
        zone-fee save. */
-    const body = StoreSettingsSchema.parse({ shippingRates, courierCostCents });
+    /* …and `multiBookDiscountCents` for the same reason: left out, every save
+       of the zone fees would quietly switch the multi-book offer off. */
+    const body = StoreSettingsSchema.parse({ shippingRates, courierCostCents, multiBookDiscountCents });
     /* The route answers with the WHOLE settings object, not the section it was
        given — `SettingsController.update` returns `SiteSettings`. */
     await adminSend('PATCH', '/api/admin/settings/store', body, SiteSettingsSchema);

@@ -582,6 +582,7 @@ describe('BookOrdersService', () => {
           // Same story as the two flags above, and for the same reason: no
           // catalogue row, so nothing knows this book's year either.
           year: null,
+          term: null,
         },
       ]);
 
@@ -2444,12 +2445,12 @@ describe('BookOrdersService', () => {
    * The export's own «عربي / لغات» column, by position.
    *
    * ExcelJS hands back a 1-indexed row (slot 0 is always empty), and the sheet
-   * is declared bookTitle, quantity, unitPrice, courseTitle, year, stream — so
-   * the stream is slot 6. Asserted by CELL and not with `includes`, because
+   * is declared seq, bookTitle, quantity, courseTitle, year, term, stream — so
+   * the stream is slot 7. Asserted by CELL and not with `includes`, because
    * «عربي ولغات» contains «لغات» and a substring match would pass on the wrong
    * answer.
    */
-  const STREAM_COLUMN = 6;
+  const STREAM_COLUMN = 7;
 
   /** Every body row of one export, as raw cell values. */
   const exportRows = async (
@@ -3358,6 +3359,11 @@ describe('BookOrdersService', () => {
          fallback would have produced `null` here, because there is no course. */
       expect(line?.year).toBe(1);
       expect(list.years.some((entry) => entry.year === 1)).toBe(true);
+      /* The term rides on the line AND the shipping card — the two terms'
+         books share a year and nearly a title. */
+      expect(line?.term).toBe('الترم الأول');
+      const label = list.labels.find((l) => l.fullName === 'زبون صف');
+      expect(label?.items[0]?.term).toBe('الترم الأول');
     });
 
     /** The fallback: a course-book line has no `bookId` when the course's book

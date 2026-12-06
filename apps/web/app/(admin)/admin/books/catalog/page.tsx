@@ -214,6 +214,7 @@ export default async function AdminBooksCatalogPage() {
           <ShippingFeeForm
             rates={settings.store?.shippingRates ?? DEFAULT_BOOK_SHIPPING_RATES}
             courierCostCents={settings.store?.courierCostCents ?? null}
+            multiDiscountCents={settings.store?.multiBookDiscountCents ?? 0}
           />
         </div>
       ) : null}

@@ -7573,6 +7573,10 @@ export const copy = {
      *  «الشحن» add up to the total above them. `{price}` */
     discount: 'خصم',
     discountValue: '− {price}',
+    /** The cart's row for `multiBookDiscountCents` — «أكتر من كتاب = خصم». */
+    multiDiscount: 'خصم أكتر من كتاب',
+    /** The «الشحن» row when every zone is 0 — the price already carries it. */
+    shippingIncluded: 'مجانًا — شامل في السعر',
     total: 'الإجمالي',
     /** The TOTAL row in the same "no address yet" state — the lowest it can
      *  possibly be, said as a floor rather than as a price. `{price}` */

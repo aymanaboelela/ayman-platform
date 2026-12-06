@@ -5548,6 +5548,11 @@ const admin = {
     breakdown: 'الكتب {items} ج · الشحن {shipping} ج · الإجمالي {total} ج',
     breakdownWithDiscount:
       'الكتب {items} ج · الشحن {shipping} ج · خصم {discount} ج · الإجمالي {total} ج',
+    /** Shipping 0 — the price already carries delivery, so «الشحن ٠ ج» read
+     *  like a forgotten fee; this says what the student was promised. */
+    breakdownFreeShipping: 'الكتب {items} ج · توصيل مجاني · الإجمالي {total} ج',
+    breakdownFreeShippingWithDiscount:
+      'الكتب {items} ج · توصيل مجاني · خصم {discount} ج · الإجمالي {total} ج',
     adminNoteLabel: 'ملاحظة داخلية',
     /** Under the note field. The one thing that must be unambiguous about it. */
     adminNoteHint: 'الطالب مش بيشوف الملاحظة دي.',
@@ -5723,6 +5728,8 @@ const admin = {
     shippingSettingLabel: 'الشحن (ج)',
     shippingSettingSave: 'احفظ',
     /** What the COURIER charges per parcel — feeds «مكسب الكتب», not the cart. */
+    multiDiscountLabel: 'خصم لو الطلب فيه أكتر من كتاب (ج)',
+    multiDiscountHint: 'بيتخصم مرة واحدة من أي طلب فيه كتابين أو أكتر. ٠ = مفيش خصم.',
     courierCostLabel: 'الشحن بيكلفني كام للطرد (ج)',
     courierCostHint:
       'اللي بتدفعه لشركة الشحن على الطرد الواحد. الطالب مش بيشوفه — بيتخصم من مكسب الكتب في الحسابات. سيبه فاضي لو مش عايز تحسبه.',
