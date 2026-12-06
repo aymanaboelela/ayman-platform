@@ -72,6 +72,7 @@ async function loadBookCatalogOrEmpty(): Promise<BookCatalog> {
       shelves: [],
       shippingCents: minBookShippingCents(DEFAULT_BOOK_SHIPPING_RATES),
       shippingRates: DEFAULT_BOOK_SHIPPING_RATES,
+      multiBookDiscountCents: 0,
       total: 0,
     };
   }
@@ -87,6 +88,7 @@ async function loadBookCatalogOrEmpty(): Promise<BookCatalog> {
       shelves: [],
       shippingCents: minBookShippingCents(DEFAULT_BOOK_SHIPPING_RATES),
       shippingRates: DEFAULT_BOOK_SHIPPING_RATES,
+      multiBookDiscountCents: 0,
       total: 0,
     };
   }

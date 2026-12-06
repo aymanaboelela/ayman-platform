@@ -52,9 +52,11 @@ const ZONES: { id: BookShippingZone; label: string; hint: string }[] = [
 export function ShippingFeeForm({
   rates,
   courierCostCents,
+  multiDiscountCents,
 }: {
   rates: BookShippingRates;
   courierCostCents: number | null;
+  multiDiscountCents: number;
 }) {
   /* Pounds as STRINGS, because an `<input type="number">` bound to a number
      cannot hold "" while the admin clears it to retype — the field would snap
@@ -66,6 +68,7 @@ export function ShippingFeeForm({
   });
   /* Blank is «مش متحدد» (NULL), not ٠ — see `StoreSettingsSchema.courierCostCents`. */
   const [courier, setCourier] = useState(courierCostCents === null ? '' : String(courierCostCents / 100));
+  const [multi, setMulti] = useState(String(multiDiscountCents / 100));
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -77,7 +80,10 @@ export function ShippingFeeForm({
        than a rejected form. */
     const courierTrimmed = courier.trim();
     const courierAmount = courierTrimmed === '' ? null : Number(courierTrimmed);
+    const multiAmount = multi.trim() === '' ? 0 : Number(multi.trim());
     if (
+      !Number.isFinite(multiAmount) ||
+      multiAmount < 0 ||
       parsed.some(([, amount]) => !Number.isFinite(amount) || amount < 0) ||
       (courierAmount !== null && (!Number.isFinite(courierAmount) || courierAmount < 0))
     ) {
@@ -94,6 +100,7 @@ export function ShippingFeeForm({
           far: Math.round(parsed[2]![1] * 100),
         },
         courierAmount === null ? null : Math.round(courierAmount * 100),
+        Math.round(multiAmount * 100),
       );
       setError(result.ok ? null : result.message);
       setSaved(result.ok);
@@ -153,6 +160,26 @@ export function ShippingFeeForm({
         />
         <p className="mt-1 text-[length:var(--fs-text-xs)] leading-snug text-fg-faint">
           {c.courierCostHint}
+        </p>
+      </div>
+
+      <div className="mt-3 max-w-xs">
+        <Label htmlFor="book-multi-discount">{c.multiDiscountLabel}</Label>
+        <Input
+          id="book-multi-discount"
+          type="number"
+          inputMode="decimal"
+          min={0}
+          dir="ltr"
+          className="w-full"
+          value={multi}
+          onChange={(event) => {
+            setSaved(false);
+            setMulti(event.target.value);
+          }}
+        />
+        <p className="mt-1 text-[length:var(--fs-text-xs)] leading-snug text-fg-faint">
+          {c.multiDiscountHint}
         </p>
       </div>
 

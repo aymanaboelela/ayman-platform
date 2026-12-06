@@ -42,7 +42,7 @@ import {
   bookOrderTermWord,
   bookOrderYearWord,
 } from '@ayman/contracts/admin/book-orders';
-import { bookOrderTotals, bookShippingCentsFor, type BookTerm } from '@ayman/contracts/books';
+import { bookMultiDiscountCents, bookOrderTotals, bookShippingCentsFor, type BookTerm } from '@ayman/contracts/books';
 import { toAsciiDigits } from '@ayman/contracts/phone';
 import { streamChoiceOf } from '@ayman/contracts/content';
 import { copy } from '@ayman/contracts/copy';
@@ -800,6 +800,8 @@ export class BookOrdersService {
     const totals = bookOrderTotals(
       priced.lines,
       bookShippingCentsFor(input.governorateCode, await this.books.shippingRates()),
+      // «أكتر من كتاب = خصم» — read here too, never posted by the form.
+      bookMultiDiscountCents(priced.lines, await this.books.multiBookDiscountCents()),
     );
 
     /**

@@ -113,6 +113,7 @@ beforeEach(() => {
     // shop, and a price on a shelf that does not exist would be the one number
     // in the file nothing renders.
     shippingRates: { cairo_giza: 0, delta: 0, far: 0 },
+    multiBookDiscountCents: 0,
     total: 0,
   });
   getBranding.mockResolvedValue(branding());

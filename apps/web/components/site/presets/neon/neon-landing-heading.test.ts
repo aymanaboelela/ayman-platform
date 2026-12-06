@@ -72,6 +72,7 @@ beforeEach(() => {
     // Added to the contract by #390 (shipping by governorate). Zeroes, not
     // real rates: this fixture is the EMPTY shop.
     shippingRates: { cairo_giza: 0, delta: 0, far: 0 },
+    multiBookDiscountCents: 0,
     total: 0,
   });
 });
