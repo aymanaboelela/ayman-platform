@@ -385,22 +385,17 @@ function PrintPicker({
   const [editions, setEditions] = useState<Edition[]>(
     stream === 'general' || stream === 'languages' ? [stream] : ['general', 'languages'],
   );
-  const box = useRef<HTMLDivElement>(null);
+  /* A native modal `<dialog>`, not an absolutely-placed popover: the year
+     bar's popover rendered UNDER the order card below it (each card is its own
+     stacking context), so the press looked like it did nothing. `showModal()`
+     puts it in the top layer, with Escape and focus handling for free. */
+  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (!open) return;
-    const onDown = (event: PointerEvent) => {
-      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
+    const node = dialog.current;
+    if (!node) return;
+    if (open && !node.open) node.showModal();
+    if (!open && node.open) node.close();
   }, [open]);
 
   const ready = terms.length > 0 && editions.length > 0;
@@ -448,52 +443,53 @@ function PrintPicker({
   );
 
   return (
-    <div ref={box} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className={className}
-        title={hint}
-      >
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={className} title={hint}>
         {label}
       </button>
-      {open ? (
-        <div
-          role="dialog"
-          aria-label={p.title}
-          className="absolute end-0 top-full z-30 mt-2 flex w-72 flex-col gap-3 rounded-xl border border-line bg-surface-2 p-4 shadow-lg"
-        >
-          <p className="text-[length:var(--fs-text-sm)] font-semibold text-fg">{p.title}</p>
-          {row<Term>(
-            p.term,
-            [
-              { value: 'first', text: p.first },
-              { value: 'second', text: p.second },
-            ],
-            terms,
-            setTerms,
-          )}
-          {row<Edition>(
-            p.edition,
-            [
-              { value: 'general', text: p.general },
-              { value: 'languages', text: p.languages },
-            ],
-            editions,
-            setEditions,
-          )}
-          {!ready ? <p className="text-[length:var(--fs-text-xs)] text-danger">{p.needOne}</p> : null}
-          <button
-            type="button"
-            onClick={go}
-            disabled={!ready}
-            className="rounded-lg bg-accent px-3 py-2 text-[length:var(--fs-text-sm)] font-semibold text-accent-contrast transition-colors duration-[160ms] ease-out hover:bg-accent-hover disabled:opacity-50"
-          >
-            {p.open} — {label}
-          </button>
-        </div>
-      ) : null}
-    </div>
+      <dialog
+        ref={dialog}
+        aria-label={p.title}
+        onClose={() => setOpen(false)}
+        // A press on the backdrop lands on the dialog element itself.
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setOpen(false);
+        }}
+        className="m-auto w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface-2 p-0 text-fg shadow-lg backdrop:bg-black/50"
+      >
+        {open ? (
+          <div className="flex flex-col gap-3 p-4">
+            <p className="text-[length:var(--fs-text-sm)] font-semibold text-fg">{p.title}</p>
+            {row<Term>(
+              p.term,
+              [
+                { value: 'first', text: p.first },
+                { value: 'second', text: p.second },
+              ],
+              terms,
+              setTerms,
+            )}
+            {row<Edition>(
+              p.edition,
+              [
+                { value: 'general', text: p.general },
+                { value: 'languages', text: p.languages },
+              ],
+              editions,
+              setEditions,
+            )}
+            {!ready ? <p className="text-[length:var(--fs-text-xs)] text-danger">{p.needOne}</p> : null}
+            <button
+              type="button"
+              onClick={go}
+              disabled={!ready}
+              className="rounded-lg bg-accent px-3 py-2 text-[length:var(--fs-text-sm)] font-semibold text-accent-contrast transition-colors duration-[160ms] ease-out hover:bg-accent-hover disabled:opacity-50"
+            >
+              {p.open} — {label}
+            </button>
+          </div>
+        ) : null}
+      </dialog>
+    </>
   );
 }
