@@ -70,7 +70,31 @@ test.describe('links page', () => {
     await page.goto('/links');
     const primary = page.locator('.linkhub__row--primary');
     await expect(primary).toHaveCount(1);
-    await expect(primary).toHaveAttribute('href', '/courses');
+    await expect(primary).toContainText(c.coursesTitle);
+  });
+
+  /*
+   * His stack: «الكورسات» no longer links to `/courses` — it asks the year and
+   * عربي/لغات first (`linkhub-picker.tsx`). What must hold on any database,
+   * including CI's near-empty one: the row opens a real modal dialog, Esc
+   * closes it, and focus is not left stranded behind it.
+   */
+  test('the courses row opens the chooser as a modal, and Esc closes it', async ({ page }) => {
+    await page.goto('/links');
+    await page.locator('.linkhub__row--primary').click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('heading', { level: 2 })).toHaveText(c.picker.coursesHead);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+  });
+
+  test('the revision row is on the page and opens its own chooser', async ({ page }) => {
+    await page.goto('/links');
+    await page.getByRole('button', { name: new RegExp(c.picker.revisionTitle) }).click();
+    await expect(page.getByRole('dialog').getByRole('heading', { level: 2 })).toHaveText(
+      c.picker.revisionTitle,
+    );
   });
 
   test('every off-site row opens in a new tab and says so', async ({ page }) => {
@@ -83,6 +107,14 @@ test.describe('links page', () => {
       await expect(row).toHaveAttribute('rel', /noopener/);
       await expect(row).toHaveAttribute('rel', /noreferrer/);
       await expect(row.locator('.sr-only')).toHaveText(c.opens);
+    }
+    // The round social marks carry no visible text, so the warning rides on
+    // their accessible name instead.
+    for (const mark of await page.locator('.linkhub__social').all()) {
+      await expect(mark).toHaveAttribute('target', '_blank');
+      await expect(mark).toHaveAttribute('rel', /noopener/);
+      await expect(mark).toHaveAttribute('rel', /noreferrer/);
+      await expect(mark).toHaveAttribute('aria-label', new RegExp(c.opens));
     }
   });
 

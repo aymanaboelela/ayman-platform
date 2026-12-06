@@ -606,3 +606,724 @@
   font-size: var(--fs-text-xs);
   color: var(--lh-fg-3);
 }
+
+/* ---------------------------------------------------------------------------
+   8 · His stack: the asking rows, the round socials, and the sheet
+   (`(link)/links/linkhub-picker.tsx`)
+
+   The rows are `<button>`s now, not links, so they inherit nothing from the
+   UA's button styles that a link would not have had: width, alignment and
+   font are restated here once.
+   --------------------------------------------------------------------------- */
+button.linkhub__row {
+  inline-size: 100%;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.linkhub__badge {
+  display: inline-block;
+  margin-inline-start: 0.5rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: var(--r-full);
+  background: var(--lh-accent);
+  color: var(--lh-on-accent);
+  font-size: var(--fs-text-xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.6;
+  vertical-align: 0.1em;
+}
+
+/* «تابعه» — four round marks on one line. The brand colour is the ring and
+   the glyph, never the fill, for the same 1.98:1 reason as `.linkhub__tile`. */
+.linkhub__socials {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  gap: 0.875rem;
+}
+
+.linkhub__social {
+  --brand: var(--lh-accent);
+  inline-size: 3.5rem;
+  block-size: 3.5rem;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-full);
+  border: 1px solid color-mix(in srgb, var(--brand), transparent 62%);
+  background: color-mix(in srgb, var(--brand), transparent 86%);
+  color: var(--brand);
+  backdrop-filter: blur(12px);
+  transition:
+    background-color var(--d-hover) var(--ease),
+    border-color var(--d-hover) var(--ease),
+    transform var(--d-hover) var(--ease-pop);
+}
+
+.linkhub__social:hover {
+  background: color-mix(in srgb, var(--brand), transparent 72%);
+  border-color: var(--brand);
+  transform: translateY(-2px);
+}
+
+.linkhub__social:focus-visible {
+  outline: var(--focus-ring-width) solid var(--lh-accent);
+  outline-offset: 3px;
+}
+
+/* ── The sheet ────────────────────────────────────────────────────────────
+   A bottom sheet on a phone, a centred card from 40rem up. A native
+   `<dialog>` in the top layer, so `::backdrop` is the scrim and the page
+   behind is inert without any script. */
+:root:has(.lh-sheet[open]) {
+  overflow: hidden;
+}
+
+.lh-sheet {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lh-fg);
+  display: none;
+}
+
+.lh-sheet[open] {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.lh-sheet::backdrop {
+  background: rgb(0 0 0 / 0.62);
+  backdrop-filter: blur(4px);
+}
+
+.lh-sheet[open]::backdrop {
+  animation: lh-fade 0.2s var(--ease-out) both;
+}
+
+.lh-sheet__panel {
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: 32rem;
+  max-block-size: 88dvh;
+  display: flex;
+  flex-direction: column;
+  border-start-start-radius: 1.5rem;
+  border-start-end-radius: 1.5rem;
+  border: 1px solid var(--lh-line-strong);
+  border-block-end: 0;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgb(var(--p-rgb) / 0.16), transparent 70%),
+    var(--ink-2);
+  box-shadow: 0 -20px 60px rgb(0 0 0 / 0.55);
+  animation: lh-up 0.32s var(--ease-out) both;
+  padding-block-end: env(safe-area-inset-bottom, 0);
+}
+
+@media (min-width: 40rem) {
+  .lh-sheet[open] {
+    align-items: center;
+  }
+
+  .lh-sheet__panel {
+    border-radius: 1.5rem;
+    border-block-end: 1px solid var(--lh-line-strong);
+    max-block-size: min(46rem, 90dvh);
+    animation-name: lh-pop;
+  }
+
+  .lh-sheet__grip {
+    display: none;
+  }
+}
+
+@keyframes lh-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes lh-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lh-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.lh-sheet__grip {
+  align-self: center;
+  inline-size: 2.5rem;
+  block-size: 0.25rem;
+  margin-block-start: 0.625rem;
+  border-radius: var(--r-full);
+  background: rgb(255 255 255 / 0.22);
+}
+
+.lh-sheet__head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem 0.5rem;
+}
+
+.lh-sheet__titles {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  text-align: center;
+}
+
+.lh-sheet__title {
+  margin: 0;
+  font-size: var(--fs-title-4);
+  font-weight: var(--fw-semibold);
+  line-height: 1.35;
+}
+
+.lh-sheet__steps {
+  margin: 0.125rem 0 0;
+  font-size: var(--fs-text-xs);
+  color: var(--lh-fg-3);
+}
+
+.lh-sheet__icon-btn {
+  flex: none;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-full);
+  border: 1px solid var(--lh-line);
+  background: rgb(255 255 255 / 0.05);
+  color: var(--lh-fg);
+  cursor: pointer;
+  transition: background-color var(--d-hover) var(--ease);
+}
+
+.lh-sheet__icon-btn:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.lh-sheet__icon-btn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--lh-accent);
+  outline-offset: 2px;
+}
+
+.lh-sheet__icon-btn--ghost {
+  visibility: hidden;
+}
+
+.lh-sheet__dots {
+  list-style: none;
+  margin: 0.25rem auto 0;
+  padding: 0;
+  display: flex;
+  gap: 0.375rem;
+}
+
+.lh-sheet__dots li {
+  inline-size: 1.75rem;
+  block-size: 0.25rem;
+  border-radius: var(--r-full);
+  background: rgb(255 255 255 / 0.14);
+  transition: background-color 0.3s var(--ease);
+}
+
+.lh-sheet__dots li[data-on] {
+  background: var(--lh-accent);
+}
+
+.lh-sheet__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1rem 1.5rem;
+}
+
+.lh-sheet__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 2.5rem;
+  color: var(--lh-fg-2);
+  text-align: center;
+}
+
+.lh-sheet__state p {
+  margin: 0;
+}
+
+.lh-sheet__state--inline {
+  flex-direction: row;
+  justify-content: center;
+  padding-block: 1rem;
+  font-size: var(--fs-text-sm);
+}
+
+.lh-sheet__empty {
+  margin: 0;
+  padding-block: 1.5rem;
+  text-align: center;
+  color: var(--lh-fg-2);
+}
+
+.lh-spin {
+  animation: lh-spin 0.9s linear infinite;
+}
+
+@keyframes lh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── A question and its big tappable answers ─────────────────────────────── */
+.lh-q {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  animation: lh-pop 0.28s var(--ease-out) both;
+}
+
+.lh-q__title {
+  margin: 0;
+  font-size: var(--fs-title-2);
+  font-weight: var(--fw-semibold);
+  text-align: center;
+}
+
+.lh-choices {
+  inline-size: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.lh-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 1.25rem 0.75rem 1rem;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--lh-line-strong);
+  background: rgb(255 255 255 / 0.04);
+  color: var(--lh-fg);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--d-hover) var(--ease),
+    border-color var(--d-hover) var(--ease),
+    transform var(--d-hover) var(--ease-pop);
+}
+
+.lh-choice:hover {
+  border-color: color-mix(in srgb, var(--lh-accent), transparent 40%);
+  background: var(--lh-accent-soft);
+  transform: translateY(-2px);
+}
+
+.lh-choice:focus-visible {
+  outline: var(--focus-ring-width) solid var(--lh-accent);
+  outline-offset: 2px;
+}
+
+.lh-choice[aria-pressed='true'] {
+  border-color: var(--lh-accent);
+  background: var(--lh-accent-soft);
+}
+
+.lh-choice__big {
+  inline-size: 3.25rem;
+  block-size: 3.25rem;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-full);
+  background: linear-gradient(135deg, var(--p-400), var(--p-600));
+  color: #fff;
+  font-size: var(--fs-title-3);
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  box-shadow: 0 6px 18px rgb(var(--p-rgb) / 0.32);
+}
+
+.lh-choice__label {
+  font-size: var(--fs-text-lg);
+  font-weight: var(--fw-semibold);
+}
+
+.lh-choice__hint {
+  font-size: var(--fs-text-xs);
+  color: var(--lh-fg-3);
+}
+
+.lh-choice__tick {
+  position: absolute;
+  inset-block-start: 0.625rem;
+  inset-inline-end: 0.625rem;
+  color: var(--lh-accent);
+}
+
+/* ── The answer ──────────────────────────────────────────────────────────── */
+.lh-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-block-end: 0.875rem;
+}
+
+.lh-crumb {
+  padding: 0.1875rem 0.625rem;
+  border-radius: var(--r-full);
+  border: 1px solid var(--lh-line-strong);
+  background: rgb(255 255 255 / 0.05);
+  font-size: var(--fs-text-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--lh-fg-2);
+}
+
+.lh-crumbs__change {
+  margin-inline-start: auto;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--lh-accent);
+  font: inherit;
+  font-size: var(--fs-text-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lh-card {
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--lh-line-strong);
+  background: rgb(255 255 255 / 0.03);
+  animation: lh-pop 0.28s var(--ease-out) both;
+}
+
+.lh-card__media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--p-700), var(--ink));
+  color: rgb(255 255 255 / 0.7);
+}
+
+.lh-card__media img {
+  object-fit: cover;
+}
+
+.lh-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.lh-card__title {
+  margin: 0;
+  font-size: var(--fs-title-4);
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+}
+
+.lh-card__sub {
+  margin: -0.5rem 0 0;
+  font-size: var(--fs-text-sm);
+  color: var(--lh-fg-2);
+}
+
+.lh-card__ask {
+  margin: 0.25rem 0 0;
+  font-size: var(--fs-text-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--lh-fg-2);
+}
+
+.lh-card__hint {
+  margin: 0.25rem 0 0;
+  font-size: var(--fs-text-xs);
+  line-height: 1.6;
+  color: var(--lh-fg-3);
+  text-align: center;
+}
+
+.lh-card__more {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--lh-fg-2);
+  font-size: var(--fs-text-sm);
+  text-decoration: none;
+}
+
+.lh-card__more:hover {
+  color: var(--lh-accent);
+}
+
+.lh-plans {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lh-plan {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 3.5rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--r-md);
+  border: 1px solid var(--lh-line-strong);
+  background: rgb(255 255 255 / 0.05);
+  color: var(--lh-fg);
+  text-decoration: none;
+  transition:
+    background-color var(--d-hover) var(--ease),
+    border-color var(--d-hover) var(--ease),
+    transform var(--d-hover) var(--ease-pop);
+}
+
+.lh-plan:hover {
+  border-color: var(--lh-accent);
+  background: var(--lh-accent-soft);
+  transform: translateY(-1px);
+}
+
+.lh-plan:focus-visible {
+  outline: var(--focus-ring-width) solid var(--lh-accent);
+  outline-offset: 2px;
+}
+
+.lh-plan--lead {
+  border-color: transparent;
+  background: linear-gradient(to left, var(--p-600), var(--accent-cta));
+  box-shadow: 0 8px 22px rgb(var(--p-rgb) / 0.3);
+  color: #fff;
+}
+
+.lh-plan--lead:hover {
+  border-color: transparent;
+  background: linear-gradient(to left, var(--accent-cta-lift), var(--accent-cta-lift-deep));
+}
+
+.lh-plan__name {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+}
+
+.lh-plan__unit {
+  margin-inline-start: 0.375rem;
+  font-size: var(--fs-text-xs);
+  font-weight: var(--fw-medium);
+  opacity: 0.75;
+}
+
+.lh-plan__chev {
+  flex: none;
+  opacity: 0.7;
+}
+
+.lh-price {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.lh-price__was {
+  font-size: var(--fs-text-xs);
+  font-weight: var(--fw-medium);
+  opacity: 0.6;
+}
+
+.lh-owned {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.lh-owned p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ok);
+  font-weight: var(--fw-semibold);
+}
+
+.lh-wide {
+  inline-size: 100%;
+}
+
+.lh-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: var(--fs-text-sm);
+  color: var(--lh-fg-2);
+}
+
+.lh-points li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lh-points svg {
+  flex: none;
+  color: var(--lh-accent);
+}
+
+/* ── Books: one row per title, the cover beside it ──────────────────────── */
+.lh-books {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.lh-book {
+  display: flex;
+  gap: 0.875rem;
+  padding: 0.75rem;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--lh-line-strong);
+  background: rgb(255 255 255 / 0.04);
+  animation: lh-pop 0.28s var(--ease-out) both;
+}
+
+.lh-book__cover {
+  position: relative;
+  flex: none;
+  inline-size: 6.5rem;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: linear-gradient(160deg, var(--p-700), var(--ink));
+  color: rgb(255 255 255 / 0.7);
+}
+
+.lh-book__cover img {
+  object-fit: cover;
+}
+
+.lh-book__body {
+  min-inline-size: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+
+.lh-book__term {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: var(--r-full);
+  border: 1px solid var(--lh-line-strong);
+  font-size: var(--fs-text-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--lh-fg-2);
+}
+
+.lh-book__term--new {
+  border-color: transparent;
+  background: var(--lh-accent);
+  color: var(--lh-on-accent);
+}
+
+.lh-book__title {
+  margin: 0;
+  font-size: var(--fs-text-base);
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+}
+
+.lh-book__sub {
+  margin: 0;
+  font-size: var(--fs-text-xs);
+  line-height: 1.5;
+  color: var(--lh-fg-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.lh-book__cta {
+  margin-block-start: auto;
+  min-block-size: 2.5rem;
+  padding-inline: 1.125rem;
+  font-size: var(--fs-text-sm);
+}
+
+.lh-book__out {
+  margin-block-start: auto;
+  font-size: var(--fs-text-sm);
+  color: var(--lh-fg-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lh-sheet__panel,
+  .lh-sheet[open]::backdrop,
+  .lh-q,
+  .lh-card,
+  .lh-book {
+    animation: none;
+  }
+
+  .linkhub__social,
+  .lh-choice,
+  .lh-plan {
+    transition: none;
+  }
+}
