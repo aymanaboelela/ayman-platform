@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { Check, Minus, Plus, Sparkles } from 'lucide-react';
 import { copy } from '@ayman/contracts/copy';
@@ -85,6 +85,21 @@ function YearSpot({
   const [pickedId, setPickedId] = useState(
     () => editions.find((book) => (quantities[book.id] ?? 0) > 0)?.id ?? editions[0]?.id,
   );
+  /* A door from the landing («تانية · لغات») arrives as `#book-{slug}` —
+     open on THAT edition, not on whichever is first. Read after mount (the
+     server never sees the hash) and on every later hash change, so a second
+     door clicked on the same page still lands right. */
+  useEffect(() => {
+    const pickFromHash = () => {
+      const slug = decodeURIComponent(window.location.hash.replace(/^#book-/, ''));
+      const hit = editions.find((edition) => edition.slug === slug);
+      if (hit) setPickedId(hit.id);
+    };
+    pickFromHash();
+    window.addEventListener('hashchange', pickFromHash);
+    return () => window.removeEventListener('hashchange', pickFromHash);
+  }, [editions]);
+
   const book = editions.find((candidate) => candidate.id === pickedId) ?? editions[0];
   if (!book) return null;
 
@@ -99,9 +114,14 @@ function YearSpot({
       className="books-spot"
       data-year={year}
       data-term={term}
-      id={`book-${book.slug}`}
       aria-label={`${yearName(year)} — ${termName}`}
     >
+      {/* One anchor per EDITION, not the section's own id: the id used to
+          follow the picked edition, so a link to the other one found nothing
+          to scroll to. */}
+      {editions.map((edition) => (
+        <span key={edition.id} id={`book-${edition.slug}`} className="books-spot__anchor" />
+      ))}
       <header className="books-spot__head">
         <span className="books-spot__year">{yearName(year)}</span>
         <h2 className="books-spot__term">{termName}</h2>

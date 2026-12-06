@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import { copy } from '@ayman/contracts/copy';
 import type { BookCard, BookCatalog } from '@ayman/contracts/books';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -128,11 +129,11 @@ describe('BooksStrip', () => {
 });
 
 /**
- * «دي عاوزين نظبط بقى الشكل كامل» — on his stack the landing draws term books
- * the way `/books` does: the new term as a hero, the term on sale as one tile
- * per year with both editions inside it.
+ * «أولى أو تانية بكالوريا، عربي أو لغات — يضغط» — on his stack the landing is
+ * one card per year with a button per edition, each opening that year's
+ * NEWEST term on `/books` with the edition already picked.
  */
-describe('BooksStrip — the showcase', () => {
+describe('BooksStrip — the year/edition doors', () => {
   const pack = (n: number, languages: boolean) =>
     book(n, {
       slug: `pack-${n}`,
@@ -154,29 +155,25 @@ describe('BooksStrip — the showcase', () => {
       priceCents: 15000,
     });
 
-  it('puts the new term on top and gives each year of the old one a single tile', async () => {
+  it('draws one card per year, newest term first, and a door per edition', async () => {
     getBookCatalogOrEmpty.mockResolvedValue(
       catalogOf(term1(1, false), term1(2, true), pack(3, false), pack(4, true)),
     );
     const { container } = render(await BooksStrip({ limit: 1 }));
 
     // `limit` does not cut a year's editions apart.
-    expect(container.querySelectorAll('.books-show__hero')).toHaveLength(1);
-    expect(container.querySelectorAll('.books-show__tile')).toHaveLength(1);
-    expect(container.querySelectorAll('.books-show__cover')).toHaveLength(2);
+    const years = [...container.querySelectorAll('.books-pick__year')];
+    expect(years.map((el) => el.getAttribute('data-year'))).toEqual(['1', '2']);
 
-    const hero = container.querySelector('.books-show__hero')!;
-    expect(hero.getAttribute('href')).toBe('/books#book-pack-3');
-    expect(hero.textContent).toContain('باكدج الترم التاني');
-    expect(hero.querySelector('.is-free')).toBeTruthy();
-    // The hero comes before the tile in the page.
-    const order = [...container.querySelectorAll('.books-show__hero, .books-show__tile')].map(
-      (el) => el.className,
-    );
-    expect(order[0]).toContain('books-show__hero');
-
-    const tile = container.querySelector('.books-show__tile')!;
-    expect(tile.querySelector('.books-show__tile-title')?.textContent).toBe('كتاب أولى بكالوريا برمجة');
+    // أولى has only term-1 books on sale → its doors open term 1.
+    const y1 = [...years[0]!.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(y1).toEqual(['/books#book-y1-1', '/books#book-y1-2']);
+    // تانية has a term-2 package → its doors open the package, not term 1.
+    const y2 = [...years[1]!.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(y2).toEqual(['/books#book-pack-3', '/books#book-pack-4']);
+    expect(years[1]!.textContent).toContain(copy.books.termSecond);
+    expect(years[1]!.textContent).toContain('عربي');
+    expect(years[1]!.textContent).toContain('لغات');
     expect(screen.queryByText('كتاب رقم 1')).toBeNull();
   });
 });
