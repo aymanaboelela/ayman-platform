@@ -20,6 +20,8 @@ import {
   isEdgeCacheable,
   EDGE_CACHE_HEADER,
   SESSION_COOKIE_MAX_AGE,
+  DEVICE_COOKIE,
+  DEVICE_COOKIE_MAX_AGE,
   proxy,
 } from './proxy';
 import { NextRequest } from 'next/server';
@@ -1103,4 +1105,39 @@ describe('proxy — a confirmed session gets its cookie re-issued for the full s
       vi.unstubAllGlobals();
     });
   }
+});
+
+/**
+ * `__Host-device` — the browser's own id the device limit counts
+ * (`apps/api/src/modules/sessions/device-identity.ts`). It has to exist before
+ * any sign-in form can be submitted, and it must not change while the device
+ * is in use, or the limit sees a new device.
+ */
+describe('device cookie', () => {
+  const ID = '0b9d1c3e-6f1a-4b8e-9c2d-1a2b3c4d5e6f';
+
+  it('is minted on the login page, httpOnly and Lax so the Google callback still carries it', async () => {
+    const response = await proxy(new NextRequest('http://localhost/login'));
+    const cookie = response.cookies.get(DEVICE_COOKIE);
+    expect(cookie?.value).toMatch(/^[0-9a-f-]{36}$/);
+    expect(cookie?.httpOnly).toBe(true);
+    expect(cookie?.secure).toBe(true);
+    expect(cookie?.sameSite).toBe('lax');
+    expect(cookie?.maxAge).toBe(DEVICE_COOKIE_MAX_AGE);
+  });
+
+  it('is not re-minted on a public page when the browser already has one', async () => {
+    const response = await proxy(new NextRequest('http://localhost/login', { headers: { cookie: `${DEVICE_COOKIE}=${ID}` } }));
+    expect(response.cookies.get(DEVICE_COOKIE)).toBeUndefined();
+  });
+
+  it('replaces a value that is not a uuid', async () => {
+    const response = await proxy(new NextRequest('http://localhost/login', { headers: { cookie: `${DEVICE_COOKIE}=junk` } }));
+    expect(response.cookies.get(DEVICE_COOKIE)?.value).not.toBe('junk');
+  });
+
+  it('is never set on an edge-cacheable page — Cloudflare would stop caching it', async () => {
+    const response = await proxy(new NextRequest('http://localhost/courses'));
+    expect(response.cookies.get(DEVICE_COOKIE)).toBeUndefined();
+  });
 });

@@ -21,6 +21,7 @@ import { phoneNumber } from 'better-auth/plugins/phone-number';
 import { importPKCS8, SignJWT } from 'jose';
 import { loadEnv } from '../config/env';
 import { PrismaClient } from '../generated/prisma/client';
+import { cookieHeaderOf, readDeviceId } from '../modules/sessions/device-identity';
 import { SessionDeviceService } from '../modules/sessions/session-device.service';
 import { ARGON2_OPTIONS } from './argon2-options';
 import { createDeviceLimitGate } from './device-limit';
@@ -674,7 +675,7 @@ export const auth = betterAuth({
        * `bannedAt` in `schema.prisma`.
        */
       create: {
-        before: async (session) => {
+        before: async (session, context) => {
           const user = await prisma.user.findUnique({
             where: { id: session.userId },
             select: { bannedAt: true },
@@ -700,18 +701,27 @@ export const auth = betterAuth({
            * or device query that times out must not turn into a platform
            * nobody can log into.
            */
-          const admitted = await deviceLimitGate.admits(session.userId, session.userAgent);
+          // The browser's own id rides in on the sign-in request's cookie —
+          // see `modules/sessions/device-identity.ts`. Absent (native app,
+          // or a hook run outside a request) it is `null` and the device is
+          // keyed by its name, the old rule.
+          const admitted = await deviceLimitGate.admits(
+            session.userId,
+            session.userAgent,
+            readDeviceId(cookieHeaderOf(context)),
+          );
           if (!admitted) return false;
 
           return { data: session };
         },
-        after: async (session) => {
+        after: async (session, context) => {
           try {
             await sessionDeviceService.recordLogin({
               sessionId: session.id,
               userId: session.userId,
               ipAddress: session.ipAddress ?? null,
               userAgent: session.userAgent ?? null,
+              deviceId: readDeviceId(cookieHeaderOf(context)),
             });
           } catch (error) {
             console.error('session-device: failed to record login', error);

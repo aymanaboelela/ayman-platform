@@ -6,6 +6,7 @@ import {
   MAX_DEVICES_PER_ACCOUNT,
   type ActiveDeviceLookup,
 } from './device-limit';
+import type { ActiveDevice } from '../modules/sessions/device-identity';
 
 /**
  * «ما ينفعش أي أكاونت يتدخل على أكتر من two devices» — the decision, without
@@ -27,14 +28,22 @@ const ANDROID_UA =
 const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
+/** A row from before the device cookie: keyed by its name alone. */
+const legacy = (deviceName: string): ActiveDevice => ({ deviceId: null, deviceName });
+
+/** The name-only rule, as the tests below were written against it. */
+function admitsByName(activeNames: readonly string[], incomingName: string, limit?: number): boolean {
+  return admitsDevice(activeNames.map(legacy), legacy(incomingName), limit);
+}
+
 class FakeDevices implements ActiveDeviceLookup {
   /** `override` is the account's own `users.max_devices` — `null` = the default. */
   constructor(
-    public names: string[],
+    public names: (string | ActiveDevice)[],
     public override: number | null = null,
   ) {}
-  async activeDeviceNames(): Promise<string[]> {
-    return this.names;
+  async activeDevices(): Promise<ActiveDevice[]> {
+    return this.names.map((entry) => (typeof entry === 'string' ? legacy(entry) : entry));
   }
   async maxDevicesFor(): Promise<number | null> {
     return this.override;
@@ -47,12 +56,12 @@ function alwaysOn(): CachedFlag {
 
 describe('admitsDevice — the whole decision, as a pure function', () => {
   it('admits while there is room', () => {
-    expect(admitsDevice([], CHROME_ANDROID)).toBe(true);
-    expect(admitsDevice([CHROME_ANDROID], SAFARI_IOS)).toBe(true);
+    expect(admitsByName([], CHROME_ANDROID)).toBe(true);
+    expect(admitsByName([CHROME_ANDROID], SAFARI_IOS)).toBe(true);
   });
 
   it('refuses a THIRD distinct device', () => {
-    expect(admitsDevice([CHROME_ANDROID, SAFARI_IOS], EDGE_WINDOWS)).toBe(false);
+    expect(admitsByName([CHROME_ANDROID, SAFARI_IOS], EDGE_WINDOWS)).toBe(false);
   });
 
   /**
@@ -65,13 +74,38 @@ describe('admitsDevice — the whole decision, as a pure function', () => {
    * third sign-in ever.
    */
   it('always admits a device that is already on the list, even at the limit', () => {
-    expect(admitsDevice([CHROME_ANDROID, SAFARI_IOS], CHROME_ANDROID)).toBe(true);
+    expect(admitsByName([CHROME_ANDROID, SAFARI_IOS], CHROME_ANDROID)).toBe(true);
   });
 
   it('counts distinct names, not rows — fifty logins from one phone are one device', () => {
     const fiftyLogins = Array.from({ length: 50 }, () => CHROME_ANDROID);
-    expect(admitsDevice(fiftyLogins, SAFARI_IOS)).toBe(true);
-    expect(admitsDevice([...fiftyLogins, SAFARI_IOS], EDGE_WINDOWS)).toBe(false);
+    expect(admitsByName(fiftyLogins, SAFARI_IOS)).toBe(true);
+    expect(admitsByName([...fiftyLogins, SAFARI_IOS], EDGE_WINDOWS)).toBe(false);
+  });
+
+  it('two phones of the same kind with different ids are two devices', () => {
+    const phoneA = { deviceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', deviceName: CHROME_ANDROID };
+    const phoneB = { deviceId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', deviceName: CHROME_ANDROID };
+    const phoneC = { deviceId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', deviceName: CHROME_ANDROID };
+    expect(admitsDevice([phoneA], phoneB)).toBe(true);
+    expect(admitsDevice([phoneA, phoneB], phoneC)).toBe(false);
+    expect(admitsDevice([phoneA, phoneB], phoneA)).toBe(true);
+  });
+
+  it('a copied cookie does not carry a device to a different kind of browser', () => {
+    const phone = { deviceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', deviceName: CHROME_ANDROID };
+    const laptopWithPhonesCookie = { deviceId: phone.deviceId, deviceName: EDGE_WINDOWS };
+    expect(admitsDevice([phone, legacy(SAFARI_IOS)], laptopWithPhonesCookie)).toBe(false);
+  });
+
+  it('a browser arriving with its new id claims its own name-only rows', () => {
+    const phone = { deviceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', deviceName: CHROME_ANDROID };
+    expect(admitsDevice([legacy(CHROME_ANDROID), legacy(SAFARI_IOS)], phone)).toBe(true);
+  });
+
+  it('a browser WITHOUT an id does not match a device that has one — clearing the cookie is a new device', () => {
+    const phone = { deviceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', deviceName: CHROME_ANDROID };
+    expect(admitsDevice([phone, legacy(SAFARI_IOS)], legacy(CHROME_ANDROID))).toBe(false);
   });
 
   it('the limit the platform owner asked for is two', () => {
@@ -92,9 +126,9 @@ describe('DeviceLimitGate — the flag is the switch, and off is the default', (
   it('admits everything while the flag is off, without even asking the database', async () => {
     let asked = false;
     const devices: ActiveDeviceLookup = {
-      async activeDeviceNames() {
+      async activeDevices() {
         asked = true;
-        return [CHROME_ANDROID, SAFARI_IOS];
+        return [legacy(CHROME_ANDROID), legacy(SAFARI_IOS)];
       },
       async maxDevicesFor() {
         asked = true;
@@ -137,7 +171,7 @@ describe('DeviceLimitGate — the flag is the switch, and off is the default', (
    */
   it('admits when the device lookup fails', async () => {
     const devices: ActiveDeviceLookup = {
-      async activeDeviceNames() {
+      async activeDevices(): Promise<ActiveDevice[]> {
         throw new Error('connection terminated');
       },
       async maxDevicesFor() {
@@ -218,8 +252,8 @@ describe('DeviceLimitGate — the account\'s own limit', () => {
 
   it('admits when the limit read fails — the same fail-open as the device read', async () => {
     const devices: ActiveDeviceLookup = {
-      async activeDeviceNames() {
-        return [SAFARI_IOS, EDGE_WINDOWS];
+      async activeDevices() {
+        return [legacy(SAFARI_IOS), legacy(EDGE_WINDOWS)];
       },
       async maxDevicesFor() {
         throw new Error('connection terminated');
