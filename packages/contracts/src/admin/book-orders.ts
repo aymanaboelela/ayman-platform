@@ -99,6 +99,18 @@ export function bookOrderYearWord(year: number | null): string | null {
   return BOOK_ORDER_YEAR_WORDS[year - 1] ?? String(year);
 }
 
+/**
+ * «الترم الأول» / «الترم التاني» for a line's book — the same words on the
+ * admin card, the A4 sheet, the shipping cards and the `.xlsx`, for the reason
+ * `BOOK_ORDER_YEAR_WORDS` is shared. A whole-year book (`full`) and a line with
+ * no catalogue row print nothing: there is no term to tell apart.
+ */
+export function bookOrderTermWord(term: 'first' | 'second' | 'full' | null | undefined): string | null {
+  if (term === 'first') return 'الترم الأول';
+  if (term === 'second') return 'الترم التاني';
+  return null;
+}
+
 export const AdminBookOrderStreamSchema = z.enum(['general', 'languages']);
 export type AdminBookOrderStream = z.infer<typeof AdminBookOrderStreamSchema>;
 
@@ -702,6 +714,9 @@ export const PackingListLineSchema = z.object({
   quantity: z.number().int(),
   courseTitle: z.string(),
   year: z.number().int().nullable(),
+  /** `bookOrderTermWord` of the line's book, '' when there is none. Optional
+   *  for the same deploy-skew reason as the label items below. */
+  term: z.string().optional(),
   stream: z.string(),
   fullName: z.string(),
   phone: z.string(),
@@ -846,6 +861,8 @@ export const PackingLabelSchema = z.object({
       title: z.string(),
       quantity: z.number().int(),
       year: z.number().int().nullable().optional(),
+      /** «الترم الأول/التاني», '' when the book has none — see `bookOrderTermWord`. */
+      term: z.string().optional(),
       stream: z.string().optional(),
     }),
   ),

@@ -76,7 +76,10 @@ function bookChips(label: PackingLabel): Array<{ key: string; text: string; quan
   for (const item of label.items) {
     const year = item.year ?? null;
     const stream = item.stream ?? '';
-    const key = `${year ?? '-'}|${stream}`;
+    /* The term is part of the chip: a term-1 and a term-2 book of the same
+       year and edition are two different books in the box. */
+    const term = item.term ?? '';
+    const key = `${year ?? '-'}|${stream}|${term}`;
     const existing = chips.get(key);
     if (existing) {
       existing.quantity += item.quantity;
@@ -90,7 +93,14 @@ function bookChips(label: PackingLabel): Array<{ key: string; text: string; quan
         : year === null
           ? formatCopy(c.labelsStream, { stream })
           : formatCopy(c.labelsBook, { year: yearName(year), stream });
-    chips.set(key, { key, text, quantity: item.quantity, known: stream !== '', year, stream });
+    chips.set(key, {
+      key,
+      text: term ? `${text} · ${term}` : text,
+      quantity: item.quantity,
+      known: stream !== '',
+      year,
+      stream,
+    });
   }
   return [...chips.values()]
     .sort(

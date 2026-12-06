@@ -318,9 +318,13 @@ export default async function BookOrdersPrintPage({
                   <td className="packing-seq">{line.seq}</td>
                   <td>
                     <span className="packing-title">{line.bookTitle}</span>
-                    {line.year !== null ? (
+                    {line.year !== null || line.term ? (
                       <span className="packing-note">
-                        {formatCopy(c.printYear, { n: String(line.year) })}
+                        {line.year !== null ? formatCopy(c.printYear, { n: String(line.year) }) : null}
+                        {line.year !== null && line.term ? ' · ' : null}
+                        {/* Bold: the one word that tells two same-year books
+                            apart on the packing table. */}
+                        {line.term ? <b>{line.term}</b> : null}
                       </span>
                     ) : null}
                   </td>

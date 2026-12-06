@@ -357,6 +357,12 @@ export const BookOrderLineSchema = z.object({
    *  «مش محدد», never a guess. On a cart order this is the ONLY place a year
    *  can come from: such an order has no course. */
   year: z.number().int().nullable(),
+  /** The BOOK's term — «الترم الأول / التاني» is printed beside each line and
+   *  on every packing output, because a term-1 and a term-2 book of the same
+   *  year are different stacks of paper with near-identical titles. `null`
+   *  with no catalogue row behind the line; `.optional()` so a web container
+   *  that lands before its API still parses the old shape. */
+  term: BookTermSchema.nullable().optional(),
 });
 export type BookOrderLine = z.infer<typeof BookOrderLineSchema>;
 

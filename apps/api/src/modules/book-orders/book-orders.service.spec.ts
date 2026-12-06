@@ -582,6 +582,7 @@ describe('BookOrdersService', () => {
           // Same story as the two flags above, and for the same reason: no
           // catalogue row, so nothing knows this book's year either.
           year: null,
+          term: null,
         },
       ]);
 
@@ -3358,6 +3359,11 @@ describe('BookOrdersService', () => {
          fallback would have produced `null` here, because there is no course. */
       expect(line?.year).toBe(1);
       expect(list.years.some((entry) => entry.year === 1)).toBe(true);
+      /* The term rides on the line AND the shipping card — the two terms'
+         books share a year and nearly a title. */
+      expect(line?.term).toBe('الترم الأول');
+      const label = list.labels.find((l) => l.fullName === 'زبون صف');
+      expect(label?.items[0]?.term).toBe('الترم الأول');
     });
 
     /** The fallback: a course-book line has no `bookId` when the course's book
