@@ -168,6 +168,7 @@ export class PlayerService {
         id: true,
         title: true,
         priceCents: true,
+        term: { select: { offerToEnrolled: true } },
         _count: {
           select: { lessons: { where: { lesson: { isPublished: true, kind: { not: 'quiz' } } } } },
         },
@@ -271,7 +272,13 @@ export class PlayerService {
   private async monthOffer(
     userId: string,
     course: { id: string; subjectId: string; requiresGrant: boolean; monthlyPriceCents: number | null },
-    openMonths: readonly { id: string; title: string; priceCents: number | null; _count: { lessons: number } }[],
+    openMonths: readonly {
+      id: string;
+      title: string;
+      priceCents: number | null;
+      term: { offerToEnrolled: boolean } | null;
+      _count: { lessons: number };
+    }[],
   ): Promise<CourseOutline['monthOffer']> {
     const price = course.monthlyPriceCents;
     if (price === null || !course.requiresGrant || openMonths.length === 0) return null;
@@ -288,7 +295,8 @@ export class PlayerService {
     if (slice.everything) return null;
 
     const months = openMonths
-      .filter((month) => !slice.monthIds.has(month.id))
+      // Same «يظهر للمشتركين» rule as the dashboard band, so the two agree.
+      .filter((month) => !slice.monthIds.has(month.id) && month.term?.offerToEnrolled !== false)
       .map((month) => ({
         id: month.id,
         title: month.title,

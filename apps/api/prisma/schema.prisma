@@ -1267,6 +1267,11 @@ model CourseTerm {
   /// «صورة الترم» — a storage key under `/media/`, like `CourseSection.coverKey`;
   /// `null` draws the term card without a picture.
   coverKey   String?  @map("cover_key")
+  /// «يظهر للمشتركين» — off keeps this term's open months on sale on the public
+  /// subscribe page but out of the offers a student who already holds part of
+  /// the course sees from inside (the dashboard band and the course's month
+  /// card). The teacher turns it on when the term should reach them.
+  offerToEnrolled Boolean @default(true) @map("offer_to_enrolled")
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 

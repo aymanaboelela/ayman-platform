@@ -1030,6 +1030,20 @@ div.unit[data-open] > .unit__head:hover {
   color: var(--n-11);
 }
 
+/* «يظهر للمشتركين» — switch + label + hint on a line of their own. */
+.term-row__offer {
+  flex-basis: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-8);
+}
+
+.term-row__offer-hint {
+  margin-block-start: var(--s-4);
+  font-size: var(--fs-text-xs);
+  color: var(--n-11);
+}
+
 /* «شكل الكارت في صفحة الاشتراك» — a text link on its own line under the row,
    so the row stays one line of name + state + switch until it is asked for. */
 .term-row__card-toggle {

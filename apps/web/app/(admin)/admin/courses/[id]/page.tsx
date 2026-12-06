@@ -69,6 +69,8 @@ const AdminCourseDetailSchema = z.object({
       /** «كارت الترم» — defaulted so an API that predates them still parses. */
       subtitle: z.string().nullable().default(null),
       coverKey: z.string().nullable().default(null),
+      /** «يظهر للمشتركين» — defaulted for the same reason. */
+      offerToEnrolled: z.boolean().default(true),
       /** Live term grants — what closing this term would revoke. Optional:
        *  during a rolling deploy the API answering may predate the field, and
        *  a missing count must degrade to a confirmation without a number, not

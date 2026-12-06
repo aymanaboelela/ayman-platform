@@ -770,6 +770,7 @@ export async function updateTermAction(
     salePriceCents?: number | null;
     subtitle?: string | null;
     coverKey?: string | null;
+    offerToEnrolled?: boolean;
   },
 ): Promise<ActionResult> {
   try {

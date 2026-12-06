@@ -53,6 +53,7 @@ export class TermService {
         salePriceCents: input.salePriceCents,
         subtitle: input.subtitle,
         coverKey: input.coverKey,
+        offerToEnrolled: input.offerToEnrolled,
         position: last === null ? 0 : last.position + 1,
       },
     });
@@ -96,6 +97,7 @@ export class TermService {
         ...(input.salePriceCents !== undefined && { salePriceCents: input.salePriceCents }),
         ...(input.subtitle !== undefined && { subtitle: input.subtitle }),
         ...(input.coverKey !== undefined && { coverKey: input.coverKey }),
+        ...(input.offerToEnrolled !== undefined && { offerToEnrolled: input.offerToEnrolled }),
       },
     });
 
