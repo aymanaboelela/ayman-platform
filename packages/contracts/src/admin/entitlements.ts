@@ -216,6 +216,21 @@ export const FEATURE_DECLARATIONS = [
   },
   {
     /*
+     * «البث المباشر» — a YouTube Live run entirely from the platform: the
+     * teacher's OWN channel carries the stream, so nothing of Ayman's is
+     * involved when it is opened for another stack. It needs the channel
+     * linked, so on its own it also unlocks the channel-connect routes of
+     * `youtubeStudio` (`@RequireFeature(['youtubeStudio', 'live'])`) — but
+     * NOT the video-editing studio itself. Same per-stack OAuth client
+     * requirement as `youtubeStudio`.
+     */
+    key: 'live',
+    nameAr: 'البث المباشر',
+    descriptionAr: 'بث لايف على قناة المدرّس في يوتيوب يتدار كله من المنصة، يتفرّج عليه المشتركين بس، وتسجيله يتمسح لوحده بعد المدة المختارة.',
+    defaultForTenant: false,
+  },
+  {
+    /*
      * "Ayman first": built at his request and off on every other stack until
      * the owner opens it from the signed document. It replies FROM a real
      * WhatsApp number, so it also needs `marketing.whatsapp` (the linked

@@ -213,9 +213,11 @@
     "./copy/engagement": "./src/copy/engagement.ts",
     "./copy/social-posts": "./src/copy/social-posts.ts",
     "./copy/youtube-studio": "./src/copy/youtube-studio.ts",
+    "./copy/live": "./src/copy/live.ts",
     "./social/posts": "./src/social/posts.ts",
     "./social/caption": "./src/social/caption.ts",
     "./social/names": "./src/social/names.ts",
+    "./live": "./src/live.ts",
     "./youtube/studio": "./src/youtube/studio.ts"
   },
   "scripts": {

@@ -158,6 +158,13 @@ export const NOTIFICATION_KINDS = [
    * everyone holding `student:read`. See `VideoKeyWatchService`.
    */
   'video_key_burst',
+  /**
+   * STUDENT — «لايف دلوقتي». A broadcast this student may watch went on air.
+   * One row per entitled student, written once per broadcast by
+   * `LiveService` when YouTube first reports it live. The title is a
+   * snapshot in the payload: a later rename does not rewrite the feed.
+   */
+  'live_started',
 ] as const;
 
 const base = {
@@ -585,6 +592,13 @@ export const VideoKeyBurstNotificationSchema = z.object({
   videos: z.number().int(),
 });
 
+export const LiveStartedNotificationSchema = z.object({
+  ...base,
+  kind: z.literal('live_started'),
+  liveId: z.string(),
+  title: z.string(),
+});
+
 export const NotificationSchema = z.discriminatedUnion('kind', [
   QuizGradedNotificationSchema,
   ExtraAttemptNotificationSchema,
@@ -612,6 +626,7 @@ export const NotificationSchema = z.discriminatedUnion('kind', [
   SuspectKeyNotificationSchema,
   YoutubeNewVideoNotificationSchema,
   VideoKeyBurstNotificationSchema,
+  LiveStartedNotificationSchema,
 ]);
 
 export const NotificationFeedSchema = z.object({

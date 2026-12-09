@@ -45,6 +45,8 @@ import { PendingExamsCard } from '@/components/dashboard/pending-exams-card';
 import { SpotIllustration } from '@/components/dashboard/spot-illustration';
 import { NextUpBlock } from '@/components/dashboard/next-up-block';
 import { PromoBannerStrip } from '@/components/dashboard/promo-banner-strip';
+import { LiveNowBanner } from '@/components/live/live-now-banner';
+import '../../live-strip.css';
 import { InstructorMessageCard } from '@/components/dashboard/instructor-message-card';
 import { HonorBoardCard } from '@/components/dashboard/honor-board-card';
 import { StartHereCard } from '@/components/dashboard/start-here-card';
@@ -515,6 +517,10 @@ export default async function DashboardPage() {
         {/* Addressed to THIS student, and gone once read / after two weeks —
             so above every standing block while they exist. Each is gated on
             its feature: a card whose door is switched off is a dead button. */}
+        {/* «لايف دلوقتي» — first of all while a broadcast is on air; renders
+            nothing otherwise. It asks the API itself, so the page's own cache
+            is untouched. */}
+        {features.live ? <LiveNowBanner /> : null}
         {features.assistant && !cinema ? <InstructorMessageCard /> : null}
         {features.honorBoard && dashboard.honorBoard ? (
           <HonorBoardCard standing={dashboard.honorBoard} />

@@ -74,7 +74,15 @@ const HEARTBEAT_MS = 15_000;
  *  on a Friday does not leave a lecture unmirrored until Sunday. */
 const RETRY_BACKOFF_MS = 20 * 60_000;
 
-/** The pipeline columns both claimable tables share, by the same names. */
+/**
+ * «البث المباشر» — how long after a broadcast ends before its recording is
+ * worth a download. YouTube re-processes a live into an ordinary video first,
+ * and a two-hour class can take a good while; claiming earlier only spends an
+ * attempt on «this video is still being processed».
+ */
+const LIVE_RECORDING_SETTLE_MS = 30 * 60_000;
+
+/** The pipeline columns every claimable table shares, by the same names. */
 interface ClaimWrite {
   mirrorStatus?: 'mirroring' | 'failed';
   mirrorAt?: Date;
@@ -323,6 +331,37 @@ export class VideoMirrorService implements OnModuleDestroy {
       }
     }
 
+    if (claimed === null && this.pullsFromYouTube) {
+      /*
+       * «البث المباشر» — the RECORDING of a finished broadcast, so a ministry
+       * tablet (YouTube blocked) can still watch it. Same remux, same lock,
+       * last in line: lectures and materials are what students opened a page
+       * for. Only once the broadcast has been over for a while — YouTube
+       * needs time to turn a live into a downloadable video, and a claim
+       * before that only burns one of the three attempts.
+       */
+      const recording = await this.prisma.liveSession.findFirst({
+        where: {
+          status: 'ended',
+          endedAt: { lt: new Date(now.getTime() - LIVE_RECORDING_SETTLE_MS) },
+          OR: claimable,
+        },
+        orderBy: [{ mirrorAt: { sort: 'asc', nulls: 'first' } }],
+        select: { id: true, broadcastId: true, mirrorAttempts: true },
+      });
+      if (recording !== null) {
+        const where = { id: recording.id };
+        claimed = {
+          externalId: recording.broadcastId,
+          provider: 'youtube',
+          mirrorAttempts: recording.mirrorAttempts,
+          mark: async (data) => void (await this.prisma.liveSession.update({ where, data })),
+          beat: async (data) =>
+            void (await this.prisma.liveSession.updateMany({ where: { ...where, mirrorStatus: 'mirroring' }, data })),
+        };
+      }
+    }
+
     if (claimed === null) {
       // Nothing waiting to be packaged: a night-time «حسّن الجودات» may be.
       if (await this.upgradeStep()) return;
@@ -412,6 +451,17 @@ export class VideoMirrorService implements OnModuleDestroy {
       select: { externalId: true },
       distinct: ['externalId'],
     });
+    // «البث المباشر» — a recording backfilled from a residential line lands
+    // under the same keys, and is adopted the same way.
+    const recordings = await this.prisma.liveSession.findMany({
+      where: { status: 'ended', broadcastId: { in: [...mirrored] }, mirrorStatus: { not: 'ready' } },
+      select: { broadcastId: true },
+    });
+    for (const recording of recordings) {
+      if (!orphans.some((orphan) => orphan.externalId === recording.broadcastId)) {
+        orphans.push({ externalId: recording.broadcastId });
+      }
+    }
 
     for (const orphan of orphans) {
       const ladder = await this.storage.describeLadder(mirrorPrefix(orphan.externalId));
@@ -539,6 +589,20 @@ export class VideoMirrorService implements OnModuleDestroy {
         mirrorError: null,
         mirrorAttempts: 0,
         mirrorAt: new Date(),
+      },
+    });
+    // «البث المباشر» — a broadcast's id IS its recording's video id. Only a
+    // broadcast still `ended`: one deleted meanwhile must not come back.
+    await this.prisma.liveSession.updateMany({
+      where: { broadcastId: youtubeId, status: 'ended' },
+      data: {
+        mirrorStatus: 'ready',
+        mirrorHeight: maxHeight,
+        mirrorBytes: BigInt(bytes),
+        mirrorError: null,
+        mirrorAttempts: 0,
+        mirrorAt: new Date(),
+        mirrorProgress: null,
       },
     });
   }

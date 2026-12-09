@@ -37,7 +37,7 @@ export class FeatureGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const required = this.reflector.getAllAndOverride<FeatureKey | undefined>(FEATURE_KEY, [
+    const required = this.reflector.getAllAndOverride<FeatureKey | readonly FeatureKey[] | undefined>(FEATURE_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
@@ -47,7 +47,9 @@ export class FeatureGuard implements CanActivate {
     // أغلب المنصة — مايعرفش إن الملف ده موجود.
     if (required === undefined) return true;
 
-    if (!isFeatureEnabled(required)) throw new NotFoundException();
+    // A list is «any of them» — see `RequireFeature`.
+    const keys: readonly FeatureKey[] = typeof required === 'string' ? [required] : required;
+    if (!keys.some((key) => isFeatureEnabled(key))) throw new NotFoundException();
 
     return true;
   }

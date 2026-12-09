@@ -23,5 +23,7 @@ import { YoutubeWatchService } from './youtube-watch.service';
     FileSignatureService,
     { provide: YoutubeApiClient, useFactory: () => new YoutubeApiClient((url, init) => fetch(url, init)) },
   ],
+  // «البث المباشر» drives the same channel through the same grant.
+  exports: [YoutubeConnectionService, YoutubeApiClient],
 })
 export class YoutubeStudioModule {}

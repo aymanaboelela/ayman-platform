@@ -1,0 +1,96 @@
+/* =============================================================================
+   «البث المباشر» — the student side: the watch page. The dashboard strip's
+   rules live in `app/live-strip.css` (imported by the dashboard).
+   ========================================================================== */
+
+.live-watch {
+  display: grid;
+  gap: 1rem;
+  max-inline-size: 72rem;
+  margin-inline: auto;
+  padding: 1rem;
+}
+.live-watch__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  justify-self: start;
+  color: var(--n-11);
+  font-size: var(--fs-text-sm);
+  text-decoration: none;
+}
+.live-watch__head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.live-watch__title {
+  margin: 0;
+  font-size: var(--fs-title-2);
+  font-weight: 800;
+  color: var(--n-12);
+  overflow-wrap: anywhere;
+}
+.live-watch__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  font-size: var(--fs-text-xs);
+  font-weight: 800;
+  color: var(--n-12);
+  background: color-mix(in oklab, var(--viz-2) 18%, var(--n-1));
+}
+.live-watch__badge--live {
+  color: #fff;
+  background: var(--viz-4);
+}
+.live-watch__player {
+  display: grid;
+  gap: 0.5rem;
+}
+.live-watch__note {
+  margin: 0;
+  color: var(--n-11);
+  font-size: var(--fs-text-sm);
+}
+.live-watch__empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 3rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--n-1);
+  color: var(--n-11);
+  text-align: center;
+}
+.live-watch__empty h1,
+.live-watch__empty h2 {
+  margin: 0;
+  font-size: var(--fs-text-base);
+  font-weight: 800;
+  color: var(--n-12);
+}
+.live-watch__empty p {
+  margin: 0;
+  font-size: var(--fs-text-sm);
+  line-height: 1.75;
+}
+/* The pulsing dot, shared with the strip so both read the same. */
+.live-watch .live-strip__dot {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 999px;
+  background: #fff;
+  animation: live-dot 1.4s ease-in-out infinite;
+}
+@keyframes live-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-watch .live-strip__dot { animation: none; }
+}

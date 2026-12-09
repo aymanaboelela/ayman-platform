@@ -74,6 +74,7 @@ import { CouponsModule } from './modules/coupons/coupons.module';
 import { AdminMobileModule } from './modules/admin-mobile/admin-mobile.module';
 import { SocialPostsModule } from './modules/social-posts/social-posts.module';
 import { YoutubeStudioModule } from './modules/youtube-studio/youtube-studio.module';
+import { LiveModule } from './modules/live/live.module';
 import { EngagementModule } from './modules/engagement/engagement.module';
 import { AdminProfileModule } from './modules/admin/profile/admin-profile.module';
 import { PasswordResetModule } from './modules/password-reset/password-reset.module';
@@ -232,6 +233,8 @@ import { PasswordResetModule } from './modules/password-reset/password-reset.mod
     AdminMobileModule,
     SocialPostsModule,
     YoutubeStudioModule,
+    // «البث المباشر» — YouTube Live on the stack's own channel (entitlement `live`).
+    LiveModule,
     EngagementModule,
     // الملف الشخصي وإدارة حساب الأدمن وتغيير كلمة المرور
     AdminProfileModule,

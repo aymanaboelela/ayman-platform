@@ -623,6 +623,13 @@ export const AUDIT_ACTIONS = [
   'youtube:disconnect',
   'youtube:update',
   'youtube:thumbnail',
+  /**
+   * «البث المباشر». A broadcast created, started/stopped by hand, or deleted
+   * (by a person or by its timer — `metadata.by`). Never the stream key.
+   */
+  'live:create',
+  'live:transition',
+  'live:delete',
   /*
    * «المونتاج». Audited for the studio's reason — the editor's account belongs
    * to someone outside the team. `montage:publish` is the one that reaches

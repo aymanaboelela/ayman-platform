@@ -5518,6 +5518,8 @@ enum NotificationKind {
   /// seen since the channel was connected. To the admin who connected the
   /// channel only. Carries the video id; the title is read from `youtube_videos`.
   youtube_new_video
+  /// STUDENT — «لايف دلوقتي». A broadcast this student may watch went on air.
+  live_started
   /// ADMIN — one account took the keys of many distinct lectures in a Cairo
   /// day (`VideoKeyWatchService`). Payload: studentId, studentName snapshot, videos.
   video_key_burst
@@ -7907,5 +7909,89 @@ model DailyEssayImage {
 
   @@index([submissionId, position])
   @@map("daily_essay_images")
+  @@schema("app")
+}
+
+/// «البث المباشر» — the stage a broadcast is at, as the platform reads it from
+/// YouTube's `lifeCycleStatus`. See `packages/contracts/src/live.ts`.
+enum LiveStatus {
+  scheduled
+  waiting
+  live
+  ended
+  deleted
+
+  @@map("live_status")
+  @@schema("app")
+}
+
+/// «البث المباشر» — one YouTube Live broadcast on the stack's connected
+/// channel, created and controlled from the admin.
+///
+/// ## Not `lesson_videos`
+///
+/// A broadcast is not a lecture: it has no lesson, no progress, no AES ladder
+/// and a lifetime the teacher sets. Its own table keeps the lecture rows'
+/// upsert-in-place traps (an inherited `encrypted` flag) out of it entirely.
+///
+/// ## The stream never touches this server
+///
+/// The encoder pushes RTMP to YouTube; YouTube ingests, transcodes and serves.
+/// Only the RECORDING is copied afterwards, by the same remux-only mirror the
+/// lectures use (`yt-dlp` + `ffmpeg -c copy`), so a ministry tablet that
+/// blocks YouTube can still watch it. The `mirror_*` columns carry the SAME
+/// names as `lesson_videos`' so the one worker writes all three tables.
+model LiveSession {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  title               String
+  /// Whose subscribers may watch. Checked against live grants on every view.
+  courseIds           String[]          @map("course_ids") @db.Uuid
+  /// The broadcast's id — which is also the recording's YouTube video id.
+  broadcastId         String            @unique @map("broadcast_id")
+  streamId            String            @map("stream_id")
+  ingestUrl           String            @map("ingest_url")
+  backupIngestUrl     String?           @map("backup_ingest_url")
+  /// The stream key, AES-256-GCM under a key derived from `BETTER_AUTH_SECRET`
+  /// (`token-cipher.ts`, label `youtube-stream-key:v1`). Whoever reads it can
+  /// broadcast on the channel.
+  streamKeyCiphertext String            @map("stream_key_ciphertext")
+  status              LiveStatus        @default(waiting)
+  /// YouTube's own word for it (`ready`, `testing`, `live`, `complete`…), kept
+  /// for the admin's diagnosis; `status` is what everything else reads.
+  youtubeLifecycle    String?           @map("youtube_lifecycle")
+  /// `good` / `ok` / `bad` / `noData` from `liveStreams.status.healthStatus`.
+  signal              String?
+  concurrentViewers   Int?              @map("concurrent_viewers")
+  /// When YouTube was last asked — the gentle-poll clock (the project has
+  /// 10,000 quota units a day for every YouTube feature on the stack).
+  checkedAt           DateTime?         @map("checked_at") @db.Timestamptz(3)
+  scheduledStartAt    DateTime?         @map("scheduled_start_at") @db.Timestamptz(3)
+  startedAt           DateTime?         @map("started_at") @db.Timestamptz(3)
+  endedAt             DateTime?         @map("ended_at") @db.Timestamptz(3)
+  /// «امسح التسجيل بعد» — 4/8/12/24, or `null` to keep the recording.
+  deleteAfterHours    Int?              @map("delete_after_hours")
+  scheduledDeleteAt   DateTime?         @map("scheduled_delete_at") @db.Timestamptz(3)
+  deletedAt           DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  /// The audience was told it is on air — written once, so a status that
+  /// flaps (live → testing → live) never notifies twice.
+  notifiedAt          DateTime?         @map("notified_at") @db.Timestamptz(3)
+  lastError           String?           @map("last_error")
+  /// `disabled` until the broadcast ends; `pending` hands the recording to the
+  /// mirror worker. Same state machine as `lesson_videos.mirror_status`.
+  mirrorStatus        VideoMirrorStatus @default(disabled) @map("mirror_status")
+  mirrorHeight        Int?              @map("mirror_height")
+  mirrorBytes         BigInt?           @map("mirror_bytes")
+  mirrorError         String?           @map("mirror_error")
+  mirrorAttempts      Int               @default(0) @map("mirror_attempts")
+  mirrorAt            DateTime?         @map("mirror_at")
+  mirrorProgress      Int?              @map("mirror_progress")
+  createdBy           String?           @map("created_by")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status])
+  @@index([scheduledDeleteAt])
+  @@index([mirrorStatus])
+  @@map("live_sessions")
   @@schema("app")
 }

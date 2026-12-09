@@ -116,6 +116,12 @@ export interface VideoLessonProps {
    * is ours, and the name is simply one more thing drawn on it.
    */
   watermark?: string | null;
+  /**
+   * `false` for anything that is not a lesson — «البث المباشر» plays through
+   * this same chrome, and it has no lesson row for the heartbeat to write to.
+   * Off, the heartbeat never starts; nothing else changes.
+   */
+  trackProgress?: boolean;
 }
 
 /**
@@ -183,6 +189,7 @@ export function VideoLesson({
   onProgress,
   onError,
   watermark = null,
+  trackProgress = true,
 }: VideoLessonProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -360,7 +367,7 @@ export function VideoLesson({
           start: String(resumeSeconds),
         }).toString()}`;
 
-  useVideoHeartbeat({ lessonId, player, onResponse: onProgress, onError });
+  useVideoHeartbeat({ lessonId, player: trackProgress ? player : null, onResponse: onProgress, onError });
 
   /*
    * The pinned version, made to actually cover the SCREEN.
