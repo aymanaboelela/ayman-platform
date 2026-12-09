@@ -4,7 +4,7 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import { YoutubeApiClient, YoutubeApiError } from '../youtube-studio/youtube-api.client';
 import type { YoutubeConnectionService } from '../youtube-studio/youtube-connection.service';
 import type { LiveChatRealtime } from './live-chat-realtime';
-import { CHAT_POLL_FLOOR_MS, LiveChatService, ROOM_PER_SECOND, frameForStudent, shortName } from './live-chat.service';
+import { CHAT_POLL_FLOOR_MS, LiveChatService, ROOM_PER_SECOND, frameForStudent, shortName, youtubeTextOf } from './live-chat.service';
 import type { LiveService } from './live.service';
 import { LIVE_DAILY_UNITS_DEFAULT, liveDailyUnits } from './live-quota';
 
@@ -119,6 +119,7 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
       store.set(key, String(next));
       return next;
     }),
+    del: jest.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
     decrby: jest.fn(async (key: string, units: number) => {
       const next = Number(store.get(key) ?? 0) - units;
       store.set(key, String(next));
@@ -170,6 +171,7 @@ describe('shortName', () => {
   it('keeps a first name and an initial', () => {
     expect(shortName('سارة أحمد علي')).toBe('سارة أ.');
     expect(shortName('Omar')).toBe('Omar');
+    expect(shortName('', 'مشاهد')).toBe('مشاهد');
   });
 });
 
@@ -214,6 +216,33 @@ describe('LiveChatService — students', () => {
     expect(k.live.assertCanWatch).toHaveBeenCalledTimes(1);
     expect(k.prisma.liveChatMessage.findMany).toHaveBeenCalledTimes(1);
     expect(k.realtime.markWatching).toHaveBeenCalledWith(LIVE);
+  });
+
+  it('a busy room hands the student’s own 4 s wait back', async () => {
+    const k = kit();
+    for (let index = 0; index < ROOM_PER_SECOND; index += 1) await k.service.postAsStudent({ ...STUDENT, id: `other-${index}` }, LIVE, 'x');
+    const busy = await k.service.postAsStudent(STUDENT, LIVE, 'x').catch((caught: unknown) => caught);
+    expect((busy as HttpException).getResponse()).toMatchObject({ code: 'live_chat_busy' });
+    expect(k.redis.del).toHaveBeenCalledWith(`live:chat:cd:${LIVE}:${STUDENT.id}`);
+  });
+
+  it('tells a student the moment they are unmuted — and nobody else learns who was', async () => {
+    const k = kit();
+    const posted = await k.service.postAsStudent(STUDENT, LIVE, 'x');
+    await k.service.muteAuthor(LIVE, posted.id);
+    await k.service.unmute(LIVE, STUDENT.id);
+    const frames = k.realtime.publish.mock.calls.map((call) => (call as unknown as [string, { type: string }])[1]).filter((frame) => frame.type === 'muted');
+    expect(frames).toEqual([
+      { type: 'muted', userId: STUDENT.id, muted: true },
+      { type: 'muted', userId: STUDENT.id, muted: false },
+    ]);
+    expect(frameForStudent(frames[1] as never, STUDENT.id)).toEqual({ type: 'muted', muted: false });
+    expect(frameForStudent(frames[1] as never, 'someone-else')).toBeNull();
+
+    await k.service.muteAuthor(LIVE, posted.id);
+    k.realtime.publish.mockClear();
+    await k.service.unmuteAll(LIVE);
+    expect(k.realtime.publish).toHaveBeenCalledWith(LIVE, { type: 'muted', userId: STUDENT.id, muted: false });
   });
 
   it('refuses a muted student, a closed chat, and anyone who may not watch', async () => {
@@ -384,6 +413,33 @@ describe('LiveChatService — the YouTube bridge', () => {
     const query = (k.prisma.liveSession.findMany.mock.calls[0] as unknown as [{ orderBy: unknown }])[0];
     expect(query.orderBy).toEqual([{ chatNextPollAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }]);
     expect((k.session.chatNextPollAt as Date).getTime()).toBe(now + CHAT_POLL_FLOOR_MS);
+  });
+
+  it('links our own line when YouTube echoes it back, instead of showing it as «من برّه»', async () => {
+    const owner = (id: string, text: string) => ({
+      id,
+      snippet: { type: 'textMessageEvent', publishedAt: '2026-12-10T18:00:00Z', textMessageDetails: { messageText: text } },
+      authorDetails: { channelId: 'UCteacher', displayName: 'Channel', isChatOwner: true },
+    });
+    const k = kit({ routes: [[/^GET \/youtube\/v3\/liveChat\/messages$/, () => page([owner('yt-echo', 'أهلًا بيكم')])]] });
+    const ours = await k.prisma.liveChatMessage.create({ data: { liveId: LIVE, source: 'teacher', userId: 'teacher-1', authorName: 'المدرّس', body: 'أهلًا بيكم' } });
+    k.prisma.liveChatMessage.findMany.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+      [...k.messages.values()].filter((m) => (where.youtubeMessageId === null ? m.youtubeMessageId === null : false)) as never,
+    );
+    await k.service.pollDue();
+    expect([...k.messages.values()].filter((m) => m.source === 'youtube')).toHaveLength(0);
+    expect(k.messages.get(ours.id as string)!.youtubeMessageId).toBe('yt-echo');
+  });
+
+  it('a unique clash on the id the poller already linked still counts as sent', async () => {
+    const k = kit({ routes: [[/^POST \/youtube\/v3\/liveChat\/messages$/, () => ({ json: { id: 'yt-1' } })]] });
+    k.prisma.liveChatMessage.update.mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }));
+    expect((await k.service.postAsTeacher(LIVE, 'teacher-1', 'أهلًا', true)).sentToYoutube).toBe(true);
+  });
+
+  it('posts a student line to YouTube as «name: text», capped at 200 — the same text the echo is matched by', () => {
+    expect(youtubeTextOf({ source: 'student', authorName: 'سارة أ.', body: 'سؤال' })).toBe('سارة أ.: سؤال');
+    expect(youtubeTextOf({ source: 'teacher', authorName: 'المدرّس', body: 'x'.repeat(300) })).toHaveLength(200);
   });
 
   it('does not poll when nobody has the chat open', async () => {

@@ -31,9 +31,28 @@ export const LiveDeleteAfterSchema = z
   .int()
   .refine((value): value is LiveDeleteAfterHours => (LIVE_DELETE_AFTER_HOURS as readonly number[]).includes(value));
 
+
+/** YouTube refuses `<` and `>` anywhere in a title or description. */
+const NO_ANGLE_BRACKETS = /^[^<>]*$/;
+
+/** YouTube's description limit is 5,000 BYTES of UTF-8 — an Arabic letter is two. */
+export const LIVE_DESCRIPTION_MAX_BYTES = 5_000;
+
+export function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/** A broadcast title: YouTube's 100 characters, no angle brackets. */
+export const LiveTitleSchema = z.string().trim().min(3).max(100).regex(NO_ANGLE_BRACKETS, { message: 'angle brackets' });
+
+export const LiveDescriptionSchema = z
+  .string()
+  .regex(NO_ANGLE_BRACKETS, { message: 'angle brackets' })
+  .refine((text) => utf8Bytes(text) <= LIVE_DESCRIPTION_MAX_BYTES, { message: 'description too long' });
+
 export const LiveCreateSchema = z
   .object({
-    title: z.string().trim().min(3).max(100),
+    title: LiveTitleSchema,
     /** Which courses' subscribers may watch — at least one. */
     courseIds: z.array(z.uuid()).min(1).max(30),
     /** `null` = start now (the broadcast waits for the encoder). */
@@ -68,8 +87,8 @@ const TagsSchema = z
 
 export const LiveSettingsSchema = z
   .object({
-    title: z.string().trim().min(3).max(100),
-    description: z.string().max(5000),
+    title: LiveTitleSchema,
+    description: LiveDescriptionSchema,
     scheduledStartAt: z.iso.datetime().nullable(),
     categoryId: z.string().regex(/^\d{1,3}$/),
     tags: TagsSchema,
@@ -182,6 +201,12 @@ export type LiveChatFrame<M = LiveChatMessage> =
   | { type: 'pin'; id: string; pinned: boolean }
   | { type: 'clear' }
   | { type: 'enabled'; enabled: boolean }
+  /**
+   * Someone muted or unmuted. The teacher's stream carries `userId`; a
+   * student's stream gets it ONLY for its own account, without the id, so
+   * nobody learns who else was muted.
+   */
+  | { type: 'muted'; muted: boolean; userId?: string }
   | { type: 'ping'; at: number };
 
 /** «ابدأ» / «اقفل البث». */

@@ -7,8 +7,10 @@ import {
   LIVE_CATEGORIES,
   LIVE_DELETE_AFTER_HOURS,
   LIVE_LATENCIES,
+  LIVE_DESCRIPTION_MAX_BYTES,
   LIVE_PRIVACIES,
   LiveSessionAdminSchema,
+  utf8Bytes,
   type LiveDeleteAfterHours,
   type LiveLatency,
   type LivePrivacy,
@@ -77,9 +79,14 @@ export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin
     const patch: LiveSettingsInput = {};
     if (title.trim() !== session.title) {
       if (title.trim().length < 3) return a.create.needTitle;
+      if (/[<>]/.test(title)) return a.errors.angleBrackets;
       patch.title = title.trim();
     }
-    if (description !== initial.description) patch.description = description;
+    if (description !== initial.description) {
+      if (/[<>]/.test(description)) return a.errors.angleBrackets;
+      if (utf8Bytes(description) > LIVE_DESCRIPTION_MAX_BYTES) return a.errors.descriptionTooLong;
+      patch.description = description;
+    }
     if (session.status === 'scheduled' && at !== toLocalInput(session.scheduledStartAt)) {
       const time = at ? new Date(at) : null;
       if (!time || Number.isNaN(time.getTime()) || time.getTime() <= Date.now()) return a.create.needTime;
@@ -158,11 +165,13 @@ export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin
           className="live-input live-input--area"
           dir="auto"
           value={description}
-          maxLength={5000}
           rows={3}
           onChange={(event) => setDescription(event.target.value)}
         />
-        <small className="live-muted live-small">{t.descriptionHint}</small>
+        <small className="live-muted live-small">
+          {t.descriptionHint}{' '}
+          <span className="live-ltr">{utf8Bytes(description)} / {LIVE_DESCRIPTION_MAX_BYTES}</span>
+        </small>
       </label>
 
       {session.status === 'scheduled' ? (
@@ -231,7 +240,7 @@ export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin
       </fieldset>
 
       <div className="live-switches">
-        {toggle(t.dvr, enableDvr, setEnableDvr, ended)}
+        {toggle(t.dvr, enableDvr, setEnableDvr, !preLive, !preLive ? t.lockedOnceLive : undefined)}
         {toggle(t.autoStart, autoStart, setAutoStart, !preLive, !preLive ? t.lockedOnceLive : undefined)}
         {toggle(t.autoStop, autoStop, setAutoStop, ended)}
       </div>

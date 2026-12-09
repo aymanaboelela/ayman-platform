@@ -22,11 +22,6 @@ import { LIVE_RESOURCE, LiveService } from './live.service';
 const HISTORY = 100;
 /** One message per student per this many seconds, per broadcast. */
 export const STUDENT_COOLDOWN_S = 4;
-/**
- * The floor under YouTube's `pollingIntervalMillis` (it often says 1–5 s).
- * At 5 units a poll, 20 s is 15 units a minute — 900 an hour of a broadcast
- * someone is watching with «شات يوتيوب» on. See the PR for the full budget.
- */
 /** Student messages a second across one broadcast — the room's slow mode. */
 export const ROOM_PER_SECOND = 5;
 
@@ -35,7 +30,14 @@ const CHAT_OVER = new Set(['liveChatEnded', 'liveChatNotFound', 'liveChatDisable
 /** «Never again» for a chat: longer than any broadcast, after which the row is `ended` anyway. */
 const CHAT_OVER_MS = 24 * 3_600_000;
 
+/**
+ * The floor under YouTube's `pollingIntervalMillis` (it often says 1–5 s).
+ * At 5 units a poll, 20 s is 15 units a minute — 900 an hour of a broadcast
+ * someone is watching with «شات يوتيوب» on. See the PR for the full budget.
+ */
 export const CHAT_POLL_FLOOR_MS = 20_000;
+/** How far back the poller looks for our own message that came back from YouTube. */
+const ECHO_WINDOW_MS = 10 * 60_000;
 /** A YouTube viewer the teacher mutes is banned from that chat for this long (≤ 24 h). */
 const YOUTUBE_MUTE_SECONDS = 4 * 3_600;
 /** Chat is open while the broadcast can still be watched live. */
@@ -44,9 +46,9 @@ const OPEN: LiveSession['status'][] = ['scheduled', 'waiting', 'live'];
 type Viewer = { id: string; role: string; name: string };
 
 /** «أحمد محمد علي» → «أحمد م.» — enough to talk to, not a full name on a screen. */
-export function shortName(full: string): string {
+export function shortName(full: string, fallback: string = liveCopy.chat.anonymous): string {
   const parts = full.trim().split(/\s+/u).filter(Boolean);
-  if (parts.length === 0) return liveCopy.chat.anonymous;
+  if (parts.length === 0) return fallback;
   return parts.length === 1 ? parts[0]! : `${parts[0]} ${parts[1]!.charAt(0)}.`;
 }
 
@@ -148,7 +150,11 @@ export class LiveChatService {
       .set(`live:chat:cd:${liveId}:${viewer.id}`, '1', 'EX', STUDENT_COOLDOWN_S, 'NX')
       .catch(() => 'OK');
     if (fresh !== 'OK') throw new HttpException({ statusCode: 429, message: 'slow down', code: 'live_chat_slow' }, 429);
-    await this.assertRoomFits(liveId);
+    // A busy room is not this student's fault: their own 4 s wait is handed back.
+    await this.assertRoomFits(liveId).catch(async (error: unknown) => {
+      await this.redis.del(`live:chat:cd:${liveId}:${viewer.id}`).catch(() => undefined);
+      throw error;
+    });
 
     const message = await this.prisma.liveChatMessage.create({
       data: { liveId, source: 'student', userId: viewer.id, authorName: shortName(viewer.name), body: body.trim() },
@@ -156,7 +162,7 @@ export class LiveChatService {
     const admin = this.toAdmin(message, row);
     await this.realtime.publish(liveId, { type: 'message', message: admin });
 
-    if (row.studentsToYoutube) void this.toYoutube(row, message, `${message.authorName}: ${message.body}`);
+    if (row.studentsToYoutube) void this.toYoutube(row, message, youtubeTextOf(message));
     return toStudent(admin, viewer.id);
   }
 
@@ -174,7 +180,7 @@ export class LiveChatService {
     await this.realtime.publish(liveId, { type: 'message', message: admin });
 
     if (toYoutube ?? row.teacherToYoutube) {
-      const sent = await this.toYoutube(row, message, message.body);
+      const sent = await this.toYoutube(row, message, youtubeTextOf(message));
       if (sent) admin = { ...admin, sentToYoutube: true };
     }
     return admin;
@@ -229,6 +235,7 @@ export class LiveChatService {
       await this.prisma.$executeRaw`
         UPDATE app.live_sessions SET muted_user_ids = array_append(coalesce(muted_user_ids, '{}'), ${message.userId})
         WHERE id = ${liveId}::uuid AND NOT (${message.userId} = ANY(coalesce(muted_user_ids, '{}')))`;
+      await this.realtime.publish(liveId, { type: 'muted', userId: message.userId, muted: true });
     } else if (message.source === 'youtube' && message.youtubeAuthorChannel && row.liveChatId) {
       const channel = message.youtubeAuthorChannel;
       if (row.youtubeBannedChannels.includes(channel)) {
@@ -252,6 +259,8 @@ export class LiveChatService {
     await this.live.findForChat(liveId);
     await this.prisma.$executeRaw`
       UPDATE app.live_sessions SET muted_user_ids = array_remove(coalesce(muted_user_ids, '{}'), ${userId}) WHERE id = ${liveId}::uuid`;
+    // The student's own stream re-opens the box at once — no reconnect needed.
+    await this.realtime.publish(liveId, { type: 'muted', userId, muted: false });
     await this.moderationAudit(liveId, { action: 'unmute', userId });
   }
 
@@ -263,6 +272,7 @@ export class LiveChatService {
   async unmuteAll(liveId: string): Promise<{ unmuted: number }> {
     const row = await this.live.findForChat(liveId);
     await this.prisma.$executeRaw`UPDATE app.live_sessions SET muted_user_ids = '{}' WHERE id = ${liveId}::uuid`;
+    for (const userId of row.mutedUserIds) await this.realtime.publish(liveId, { type: 'muted', userId, muted: false });
     await this.moderationAudit(liveId, { action: 'unmute-all', count: row.mutedUserIds.length });
     return { unmuted: row.mutedUserIds.length };
   }
@@ -356,8 +366,26 @@ export class LiveChatService {
           })
         ).map((item) => item.youtubeMessageId),
       );
+      // Ours that YouTube echoes back before `toYoutube` stored its id: the
+      // channel owner's line with the same text, still unlinked, a few
+      // minutes old at most. Linked here instead of shown as «من برّه».
+      const unlinked = incoming.some((item) => item.authorDetails?.isChatOwner && !known.has(item.id))
+        ? await this.prisma.liveChatMessage.findMany({
+            where: { liveId: row.id, youtubeMessageId: null, source: { in: ['teacher', 'student'] }, createdAt: { gte: new Date(now.getTime() - ECHO_WINDOW_MS) } },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          })
+        : [];
       for (const item of incoming) {
         if (known.has(item.id)) continue;
+        if (item.authorDetails?.isChatOwner) {
+          const said = item.snippet?.textMessageDetails?.messageText ?? item.snippet?.displayMessage ?? '';
+          const index = unlinked.findIndex((ours) => youtubeTextOf(ours) === said);
+          if (index >= 0) {
+            const [ours] = unlinked.splice(index, 1);
+            await this.linkYoutubeId(ours!.id, item.id);
+            continue;
+          }
+        }
         const text = (item.snippet?.textMessageDetails?.messageText ?? item.snippet?.displayMessage ?? '').slice(0, 300);
         const created = await this.prisma.liveChatMessage
           .create({
@@ -365,7 +393,7 @@ export class LiveChatService {
               liveId: row.id,
               source: 'youtube',
               userId: null,
-              authorName: shortName(item.authorDetails?.displayName ?? ''),
+              authorName: shortName(item.authorDetails?.displayName ?? '', liveCopy.chat.youtubeViewer),
               body: text,
               youtubeMessageId: item.id,
               youtubeAuthorChannel: item.authorDetails?.channelId ?? null,
@@ -412,8 +440,8 @@ export class LiveChatService {
     if (row.status !== 'live' || !row.liveChatId) return false;
     if (!(await this.quota.reserve(UNITS.chatInsert))) return false;
     try {
-      const posted = await this.connection.withAccess((token) => this.google.insertChatMessage(token, row.liveChatId!, text.slice(0, 200)));
-      if (posted?.id) await this.prisma.liveChatMessage.update({ where: { id: message.id }, data: { youtubeMessageId: posted.id } });
+      const posted = await this.connection.withAccess((token) => this.google.insertChatMessage(token, row.liveChatId!, text.slice(0, YOUTUBE_CHAT_MAX)));
+      if (posted?.id) await this.linkYoutubeId(message.id, posted.id);
       return true;
     } catch (error) {
       this.logger.warn(`youtube chat insert failed: ${error instanceof Error ? error.message : 'unknown'}`);
@@ -456,6 +484,16 @@ export class LiveChatService {
     };
   }
 
+  /**
+   * Store YouTube's id on our message. A unique clash means the poller linked
+   * the echo first — the same outcome, so it is a success, not a failure.
+   */
+  private async linkYoutubeId(messageId: string, youtubeMessageId: string): Promise<void> {
+    await this.prisma.liveChatMessage.update({ where: { id: messageId }, data: { youtubeMessageId } }).catch((error: unknown) => {
+      if ((error as { code?: string } | null)?.code !== 'P2002') throw error;
+    });
+  }
+
   private async moderationAudit(liveId: string, metadata: Record<string, unknown>): Promise<void> {
     await this.audit.record({ action: 'live:chat-moderate', resourceType: LIVE_RESOURCE, resourceId: liveId, outcome: 'success', metadata });
   }
@@ -474,9 +512,20 @@ export function toStudent(message: LiveChatAdminMessage, viewerId: string): Live
   };
 }
 
+/** YouTube's chat takes 200 characters. */
+const YOUTUBE_CHAT_MAX = 200;
+
+/** The exact text a message of ours is posted to YouTube as — and recognised by when it comes back. */
+export function youtubeTextOf(message: Pick<ChatRow, 'source' | 'authorName' | 'body'>): string {
+  const text = message.source === 'student' ? `${message.authorName}: ${message.body}` : message.body;
+  return text.slice(0, YOUTUBE_CHAT_MAX);
+}
+
 /** One published frame (admin shape) → the frame a student's stream sends. */
-export function frameForStudent(frame: LiveChatFrame<LiveChatAdminMessage>, viewerId: string): LiveChatFrame<LiveChatMessage> {
+export function frameForStudent(frame: LiveChatFrame<LiveChatAdminMessage>, viewerId: string): LiveChatFrame<LiveChatMessage> | null {
   if (frame.type === 'message') return { type: 'message', message: toStudent(frame.message, viewerId) };
+  // Only the viewer's own mute, and never with an account id in it.
+  if (frame.type === 'muted') return frame.userId === viewerId ? { type: 'muted', muted: frame.muted } : null;
   if (frame.type === 'hello') return { ...frame, messages: frame.messages.map((message) => toStudent(message, viewerId)) };
   return frame;
 }

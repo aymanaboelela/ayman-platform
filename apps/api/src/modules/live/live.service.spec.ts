@@ -666,6 +666,37 @@ describe('LiveService — settings (phase 2)', () => {
     });
   });
 
+  it('a category-only save keeps the description and tags YouTube already has', async () => {
+    const k = kit({
+      routes: [
+        [/^GET \/youtube\/v3\/videos$/, () => ({ json: { items: [{ id: 'bcast111111', snippet: { title: 'من استوديو', description: 'وصف من الاستوديو', tags: ['قديم'], categoryId: '27' } }] } })],
+        ...UPDATE_ROUTES,
+      ],
+    });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    await k.service.updateSettings(created.id, { categoryId: '28' });
+    const sent = k.calls.slice(before).filter((call) => call.method === 'PUT');
+    expect(sent).toHaveLength(1); // the video only — the broadcast did not change
+    expect(sent[0]!.body).toMatchObject({ snippet: { title: 'من استوديو', description: 'وصف من الاستوديو', tags: ['قديم'], categoryId: '28' } });
+  });
+
+  it('keeps what reached YouTube when the second call fails, and says what did not save', async () => {
+    const k = kit({ routes: [[/^PUT \/youtube\/v3\/videos$/, () => ({ status: 400, json: { error: { message: 'bad tags', errors: [{ reason: 'invalidTags' }] } } })], ...UPDATE_ROUTES] });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const error = await k.service.updateSettings(created.id, { privacy: 'public', tags: ['x'] }).catch((caught: unknown) => caught);
+    expect((error as HttpException).getResponse()).toMatchObject({ code: 'live_partial_save' });
+    expect(k.sessions.get(created.id)).toMatchObject({ privacy: 'public', tags: [] });
+  });
+
+  it('locks DVR once the broadcast is on air', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, status: 'live' });
+    const error = await k.service.updateSettings(created.id, { enableDvr: false }).catch((caught: unknown) => caught);
+    expect((error as HttpException).getResponse()).toMatchObject({ code: 'live_locked_setting' });
+  });
+
   it('refuses «خاص» while students still watch through YouTube, and on a stack without the R2 copy', async () => {
     const k = kit({ routes: UPDATE_ROUTES });
     const created = await k.service.create(createInput(), 'admin-1');

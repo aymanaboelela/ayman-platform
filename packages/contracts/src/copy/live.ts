@@ -125,7 +125,7 @@ export const liveCopy = {
       saved: 'اتحفظ ✓',
       name: 'العنوان',
       description: 'الوصف',
-      descriptionHint: 'بيظهر تحت الفيديو على يوتيوب لما يبقى عام.',
+      descriptionHint: 'بيظهر تحت الفيديو على يوتيوب. لحد ٥٠٠٠ بايت (الحرف العربي بحرفين)، ومن غير < أو >.',
       when: 'الميعاد',
       category: 'التصنيف',
       categories: {
@@ -214,6 +214,9 @@ export const liveCopy = {
       lockedSetting: 'الإعداد ده بيتغيّر قبل ما البث يبدأ بس.',
       privateNoMirror: '«خاص» بيخفي الفيديو عن الطلبة كمان، لأن المنصة بتعرضه من يوتيوب. على المنصة دي مفيش نسخة احتياطية، فالاختيار ده مقفول.',
       privateWaitCopy: '«خاص» بيخفي الفيديو عن الطلبة لحد ما نسخة المنصة تجهز. الأنسب «بعد ما يخلص ← خاص»، وهيتحوّل لوحده أول ما النسخة تجهز.',
+      partialSave: (reason: string) => `اتحفظ كل حاجة ماعدا التصنيف والتاجز — يوتيوب رد: ${reason}`,
+      descriptionTooLong: 'الوصف أطول من المسموح على يوتيوب (٥٠٠٠ بايت — الحرف العربي بحرفين).',
+      angleBrackets: 'يوتيوب مابيقبلش العلامتين < و > في العنوان أو الوصف.',
       alreadyMuted: 'الحساب ده مكتوم على يوتيوب بالفعل — الكتم بيتشال لوحده بعد ٤ ساعات.',
       quotaChat: 'حصة يوتيوب اليومية للبث خلصت — شات المنصة شغّال، ويوتيوب بيرجع بكره.',
       youtube: (message: string) => `يوتيوب رد: ${message}`,
@@ -254,6 +257,8 @@ export const liveCopy = {
     send: 'إرسال',
     teacher: 'المدرّس',
     anonymous: 'حساب من المنصة',
+    /** A YouTube author with no name. Never «يوتيوب» on a student screen; the line already says «من برّه المنصة». */
+    youtubeViewer: 'مشاهد',
     pinned: 'متثبّت',
     fromOutside: 'من برّه المنصة',
     off: 'الشات مقفول دلوقتي.',

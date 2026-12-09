@@ -57,7 +57,8 @@ function openStream(
   response: Response,
   realtime: LiveChatRealtime,
   liveId: string,
-  map: (frame: LiveChatFrame<LiveChatAdminMessage>) => LiveChatFrame<LiveChatMessage | LiveChatAdminMessage>,
+  /** `null` = this stream does not get that frame (another student's mute). */
+  map: (frame: LiveChatFrame<LiveChatAdminMessage>) => LiveChatFrame<LiveChatMessage | LiveChatAdminMessage> | null,
   first: () => Promise<LiveChatFrame<LiveChatMessage | LiveChatAdminMessage>>,
   logger: Logger,
 ): void {
@@ -81,7 +82,10 @@ function openStream(
     if (!closed) response.write(`data: ${JSON.stringify(frame)}\n\n`);
   };
   // Subscribe before the first frame, so nothing between the two is lost.
-  const unsubscribe = realtime.subscribe(liveId, (raw) => send(map(raw as LiveChatFrame<LiveChatAdminMessage>)));
+  const unsubscribe = realtime.subscribe(liveId, (raw) => {
+    const frame = map(raw as LiveChatFrame<LiveChatAdminMessage>);
+    if (frame) send(frame);
+  });
   const heartbeat = setInterval(() => {
     send({ type: 'ping', at: Date.now() });
     void realtime.markWatching(liveId);

@@ -57,7 +57,8 @@ export interface LiveUploadFile {
 
 const THUMBNAIL_MIME = new Set(['image/jpeg', 'image/png']);
 /** Settings YouTube refuses to change once testing or live has started. */
-const LOCKED_ONCE_LIVE = ['latency', 'autoStart'] as const;
+/** YouTube refuses these once the broadcast is testing or live. */
+const LOCKED_ONCE_LIVE = ['latency', 'autoStart', 'enableDvr'] as const;
 
 export const LIVE_RESOURCE = 'live_sessions';
 
@@ -373,7 +374,7 @@ export class LiveService {
       input[key] !== undefined && JSON.stringify(input[key]) !== JSON.stringify(current);
 
     const preLive = row.status === 'scheduled' || row.status === 'waiting';
-    const current = { latency: row.latency, autoStart: row.autoStart };
+    const current = { latency: row.latency, autoStart: row.autoStart, enableDvr: row.enableDvr };
     for (const key of LOCKED_ONCE_LIVE) {
       if (!preLive && changed(key, current[key])) {
         throw new HttpException({ statusCode: 409, message: `${key} cannot change once live`, code: 'live_locked_setting' }, 409);
@@ -433,24 +434,16 @@ export class LiveService {
       });
     }
 
-    if (changed('categoryId', row.categoryId) || changed('tags', row.tags) || changed('title', row.title) || changed('description', row.description)) {
-      await this.writeVideoSnippet(row.broadcastId, {
-        title,
-        description,
-        categoryId: input.categoryId ?? row.categoryId,
-        tags: input.tags ?? row.tags,
-      });
-    }
-
+    // Everything that has reached YouTube (the broadcast) and everything that
+    // is ours alone is written NOW — before the second YouTube call, so a
+    // refusal there can never leave YouTube changed and the row not.
     const deleteAfterHours = input.deleteAfterHours !== undefined ? input.deleteAfterHours : row.deleteAfterHours;
-    const updated = await this.prisma.liveSession.update({
+    let updated = await this.prisma.liveSession.update({
       where: { id: row.id },
       data: {
         title,
         description,
         scheduledStartAt: preLive ? scheduled : row.scheduledStartAt,
-        ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-        ...(input.tags !== undefined ? { tags: input.tags } : {}),
         ...(input.privacy !== undefined ? { privacy: input.privacy } : {}),
         ...(input.enableDvr !== undefined ? { enableDvr: input.enableDvr } : {}),
         ...(input.latency !== undefined ? { latency: input.latency } : {}),
@@ -471,7 +464,6 @@ export class LiveService {
       await this.chat.publish(row.id, { type: 'enabled', enabled: input.chatEnabled });
     }
     if (updated.status !== row.status || title !== row.title) await this.bustNow();
-
     await this.audit.record({
       action: 'live:update',
       resourceType: LIVE_RESOURCE,
@@ -479,6 +471,31 @@ export class LiveService {
       outcome: 'success',
       metadata: { broadcastId: row.broadcastId, fields: Object.keys(input) },
     });
+
+    // Category and tags live only on the VIDEO's snippet (title and
+    // description already went with the broadcast). Only the fields the
+    // teacher sent are written; the rest are read back from YouTube.
+    const categoryChanged = changed('categoryId', row.categoryId);
+    const tagsChanged = changed('tags', row.tags);
+    if (categoryChanged || tagsChanged) {
+      try {
+        await this.writeVideoSnippet(row.broadcastId, {
+          ...(categoryChanged ? { categoryId: input.categoryId! } : {}),
+          ...(tagsChanged ? { tags: input.tags! } : {}),
+        });
+      } catch (error) {
+        const reason = error instanceof HttpException ? this.messageOf(error) : 'unknown';
+        throw new HttpException(
+          { statusCode: 502, message: `saved, except category/tags: ${reason}`, code: 'live_partial_save' },
+          502,
+        );
+      }
+      updated = await this.prisma.liveSession.update({
+        where: { id: row.id },
+        data: { ...(categoryChanged ? { categoryId: input.categoryId! } : {}), ...(tagsChanged ? { tags: input.tags! } : {}) },
+      });
+    }
+
     const [admin] = await this.toAdmin([updated], true);
     return admin!;
   }
@@ -528,15 +545,15 @@ export class LiveService {
    */
   private async writeVideoSnippet(
     videoId: string,
-    change: { title: string; description?: string; categoryId?: string; tags?: string[] },
+    change: { title?: string; categoryId?: string; tags?: string[] },
   ): Promise<void> {
     await this.call(async (token) => {
       const [video] = await this.google.videos(token, [videoId], 'snippet');
       const current = video?.snippet ?? {};
       const tags = change.tags ?? current.tags;
       await this.google.updateSnippet(token, videoId, {
-        title: change.title,
-        description: change.description ?? current.description ?? '',
+        title: change.title ?? current.title ?? '',
+        description: current.description ?? '',
         categoryId: change.categoryId ?? current.categoryId ?? LIVE_DEFAULT_CATEGORY,
         ...(tags !== undefined ? { tags } : {}),
         ...(current.defaultLanguage ? { defaultLanguage: current.defaultLanguage } : {}),
@@ -1122,6 +1139,12 @@ export class LiveService {
       }
     }
     return error instanceof Error ? error : new BadGatewayException('could not reach YouTube');
+  }
+
+  /** Google's own sentence from a mapped refusal, for the partial-save answer. */
+  private messageOf(error: HttpException): string {
+    const body = error.getResponse();
+    return body && typeof body === 'object' && 'message' in body ? String((body as { message: unknown }).message).slice(0, 200) : error.message;
   }
 
   private reasonOf(error: HttpException): string | null {

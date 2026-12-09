@@ -26,6 +26,7 @@ function frameSchema<M extends LiveChatMessage>(message: ZodType<M>) {
     z.object({ type: z.literal('pin'), id: z.string(), pinned: z.boolean() }),
     z.object({ type: z.literal('clear') }),
     z.object({ type: z.literal('enabled'), enabled: z.boolean() }),
+    z.object({ type: z.literal('muted'), muted: z.boolean(), userId: z.string().optional() }),
     z.object({ type: z.literal('ping'), at: z.number() }),
   ]);
 }
@@ -97,6 +98,11 @@ export function useLiveChat<M extends LiveChatMessage>(
               return { ...s, messages: [] };
             case 'enabled':
               return { ...s, enabled: f.enabled };
+            case 'muted':
+              // The teacher's stream names the account; a student's carries only its own flag.
+              return f.userId === undefined
+                ? { ...s, muted: f.muted }
+                : { ...s, messages: s.messages.map((m) => ('userId' in m && m.userId === f.userId ? { ...m, muted: f.muted } : m)) };
             default:
               return s;
           }

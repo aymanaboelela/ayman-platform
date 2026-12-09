@@ -107,6 +107,11 @@ export function ChatPanel({ session, canPublish }: { session: LiveSessionAdmin; 
     act(async () => {
       if (message.pinned) await moderate('DELETE', `${base}/chat/${message.id}/pin`);
       else await moderate('POST', `${base}/chat/${message.id}/pin`);
+      // An ended broadcast has no stream to echo it: one pinned line, here too.
+      setState((s) => ({
+        ...s,
+        messages: s.messages.map((m) => (m.id === message.id ? { ...m, pinned: !message.pinned } : message.pinned ? m : { ...m, pinned: false })),
+      }));
     });
 
   const remove = (message: LiveChatAdminMessage) =>

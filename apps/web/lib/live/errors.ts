@@ -27,6 +27,7 @@ export function liveErrorText(status: number | null, payload: unknown): string {
   if (body.code === 'live_private_no_mirror') return e.privateNoMirror;
   if (body.code === 'live_private_wait_copy') return e.privateWaitCopy;
   if (body.code === 'live_chat_already_muted') return e.alreadyMuted;
+  if (body.code === 'live_partial_save') return e.partialSave(message.replace(/^saved, except category\/tags: /, ''));
   if (body.code === 'youtube' && message) return e.youtube(message);
   if (status === 429) return e.throttled;
   return e.generic;
