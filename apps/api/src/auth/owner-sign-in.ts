@@ -68,3 +68,39 @@ export async function verifyOwnerSignInToken(
 
   return { jti, exp };
 }
+
+/**
+ * Who «لوحته» signs the owner in as, best first.
+ *
+ * `admin` alone was the original rule, and it matched no-one on any live
+ * instructor stack (sabry and adel, 2026-12-09): `create-admin` makes the
+ * first account an `admin`, and «make this account the instructor»
+ * (`AdminRoleChangeSchema`) then turns that same account into `owner` — the
+ * normal end state of provisioning, so every click landed on `/login` with
+ * nothing logged. An `admin`, where one is left, still wins, so a stack that
+ * worked keeps signing in as the same account.
+ */
+export const OWNER_SIGN_IN_ROLES = ['admin', 'owner'] as const;
+
+interface UserLookup {
+  user: {
+    findFirst(args: {
+      where: { role: string; bannedAt: null };
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }];
+      select: { id: true };
+    }): Promise<{ id: string } | null>;
+  };
+}
+
+/** The earliest unbanned account of the best role present, or null. */
+export async function findOwnerSignInAccount(prisma: UserLookup): Promise<string | null> {
+  for (const role of OWNER_SIGN_IN_ROLES) {
+    const account = await prisma.user.findFirst({
+      where: { role, bannedAt: null },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    if (account) return account.id;
+  }
+  return null;
+}

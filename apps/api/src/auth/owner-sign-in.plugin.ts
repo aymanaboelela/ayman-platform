@@ -7,7 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { CONTROL_PUBLIC_KEYS } from '../common/entitlements';
 import { TENANT_KEY } from '../common/tenant';
 import type { PrismaClient } from '../generated/prisma/client';
-import { verifyOwnerSignInToken } from './owner-sign-in';
+import { findOwnerSignInAccount, verifyOwnerSignInToken } from './owner-sign-in';
 
 /** The `verifications` row that burns a token and remembers the session it
  *  opened — `id` is the primary key, so two requests racing on one token
@@ -18,9 +18,10 @@ const IDENTIFIER = 'owner-sign-in';
  * «لوحته» — `GET /api/auth/owner-sign-in?token=…`, the instructor-stack half.
  * The signing half is `apps/web/app/(admin)/admin/platforms/sign-in/[key]`.
  *
- * Signs the owner in as this stack's FIRST admin (the account `create-admin`
- * made when the stack was provisioned), whatever its password is now — the
- * whole point is that a changed password does not lock the owner out.
+ * Signs the owner in as this stack's first admin — or, once that account has
+ * been made the instructor, its first `owner` (see `findOwnerSignInAccount`)
+ * — whatever its password is now: the whole point is that a changed password
+ * does not lock the owner out.
  *
  * ## Why the session is written here and not through `createSession`
  *
@@ -55,14 +56,16 @@ export function ownerSignIn(options: { prisma: PrismaClient; appUrl: string; ses
             throw ctx.redirect(refused);
           }
 
-          const admin = await prisma.user.findFirst({
-            where: { role: 'admin', bannedAt: null },
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            select: { id: true },
-          });
-          if (!admin) throw ctx.redirect(refused);
-          const user = await ctx.context.internalAdapter.findUserById(admin.id);
-          if (!user) throw ctx.redirect(refused);
+          const accountId = await findOwnerSignInAccount(prisma);
+          if (!accountId) {
+            console.warn('owner-sign-in: no unbanned admin or owner account to sign in as');
+            throw ctx.redirect(refused);
+          }
+          const user = await ctx.context.internalAdapter.findUserById(accountId);
+          if (!user) {
+            console.warn('owner-sign-in: the chosen account vanished before sign-in');
+            throw ctx.redirect(refused);
+          }
 
           const now = Date.now();
           const sessionId = randomBytes(24).toString('base64url');
@@ -75,8 +78,11 @@ export function ownerSignIn(options: { prisma: PrismaClient; appUrl: string; ses
                 expiresAt: new Date(now + sessionSeconds * 1000),
               },
             });
-          } catch {
-            // P2002 on the primary key: this token was already used.
+          } catch (error) {
+            // P2002 on the primary key: this token was already used. Logged,
+            // like every other refusal here: a silent `/login` is what hid
+            // the missing-admin bug for six weeks.
+            console.warn('owner-sign-in: could not burn the token', error instanceof Error ? error.message : error);
             throw ctx.redirect(refused);
           }
 
