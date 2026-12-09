@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { SignJWT, importPKCS8 } from 'jose';
 import { CONTROL_ISSUER, ENTITLEMENTS_VERSION } from '@ayman/contracts/admin/entitlements';
 import { OWNER_SIGN_IN_AUDIENCE, OWNER_SIGN_IN_TYP } from '@ayman/contracts/admin/owner-sign-in';
-import { verifyOwnerSignInToken } from './owner-sign-in';
+import { findOwnerSignInAccount, verifyOwnerSignInToken } from './owner-sign-in';
 
 /**
  * A throwaway pair, so nothing here touches `CONTROL_PUBLIC_KEYS`. The token
@@ -75,5 +75,62 @@ describe('verifyOwnerSignInToken', () => {
 
   it('refuses a key it does not know', async () => {
     await expect(verify(await token({ header: { kid: 'other' } }))).rejects.toThrow(/unknown signing key/);
+  });
+});
+
+/**
+ * In-memory stand-in for `prisma.user.findFirst` — only the filter and order
+ * `findOwnerSignInAccount` sends, so a query that drifts from it fails here.
+ */
+function usersTable(rows: { id: string; role: string; createdAt: string; bannedAt?: string }[]) {
+  return {
+    user: {
+      findFirst: async (args: {
+        where: { role: string; bannedAt: null };
+        orderBy: unknown;
+        select: { id: true };
+      }) => {
+        expect(args.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }]);
+        const match = rows
+          .filter((row) => row.role === args.where.role && row.bannedAt === undefined)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
+        return match ? { id: match.id } : null;
+      },
+    },
+  };
+}
+
+describe('findOwnerSignInAccount', () => {
+  /*
+   * The live shape of sabry and adel on 2026-12-09: `create-admin` made the
+   * first account as `admin`, and «make this account the instructor» then
+   * turned it into `owner` — so not one `admin` is left on either stack, and
+   * a lookup for `admin` alone sent every «لوحته» click to `/login`.
+   */
+  it('signs in as the instructor when create-admin’s account was made the owner', async () => {
+    const prisma = usersTable([
+      { id: 'instructor', role: 'owner', createdAt: '2026-09-18T00:32:56Z' },
+      { id: 'assistant', role: 'owner', createdAt: '2026-09-26T12:33:41Z' },
+      { id: 'student', role: 'student', createdAt: '2026-09-18T04:28:30Z' },
+    ]);
+    await expect(findOwnerSignInAccount(prisma)).resolves.toBe('instructor');
+  });
+
+  it('still prefers an admin, as before, when the stack has one', async () => {
+    const prisma = usersTable([
+      { id: 'instructor', role: 'owner', createdAt: '2026-09-18T00:30:00Z' },
+      { id: 'admin', role: 'admin', createdAt: '2026-09-18T00:32:56Z' },
+    ]);
+    await expect(findOwnerSignInAccount(prisma)).resolves.toBe('admin');
+  });
+
+  it('skips a banned account and never picks a student', async () => {
+    const prisma = usersTable([
+      { id: 'banned', role: 'owner', createdAt: '2026-09-18T00:00:00Z', bannedAt: '2026-10-01T00:00:00Z' },
+      { id: 'student', role: 'student', createdAt: '2026-09-17T00:00:00Z' },
+      { id: 'second', role: 'owner', createdAt: '2026-09-19T00:00:00Z' },
+    ]);
+    await expect(findOwnerSignInAccount(prisma)).resolves.toBe('second');
+    await expect(findOwnerSignInAccount(usersTable([{ id: 's', role: 'student', createdAt: '2026-09-17T00:00:00Z' }]))).resolves.toBeNull();
   });
 });
