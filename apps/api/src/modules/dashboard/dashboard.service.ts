@@ -140,6 +140,14 @@ export class DashboardService {
             bookTitle: true,
             bookPriceCents: true,
             book: { select: COURSE_BOOK_SELECT },
+            // The course's cell in the book shop — subject, year and stream —
+            // so the card can find this course's TERM books on the catalogue
+            // the dashboard already loads (`termBooksForCourse` in
+            // `apps/web/lib/course-term-books.ts`). Scalars, no join;
+            // `subjectId` is already selected below for the access scopes.
+            year: true,
+            forGeneral: true,
+            forLanguages: true,
             subject: { select: { nameAr: true } },
             // The exam lesson, if this course has one — read here rather than
             // with a second query per course. `examLesson` is only selected
@@ -472,6 +480,10 @@ export class DashboardService {
         contentComplete: row.course.contentComplete,
         bookTitle: courseBook(row.course).bookTitle,
         bookPriceCents: courseBook(row.course).bookPriceCents,
+        subjectId: row.course.subjectId,
+        year: row.course.year,
+        forGeneral: row.course.forGeneral,
+        forLanguages: row.course.forLanguages,
       };
     });
 

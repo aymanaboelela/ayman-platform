@@ -3399,6 +3399,28 @@ export const copy = {
      */
     ctaWithPriceFreeShipping: '{cta} — {price} جنيه شامل الشحن',
     title: 'طلب الكتاب',
+    /**
+     * «اطلب الكتاب» on a dashboard course card whose course has BOTH a term-1
+     * and a term-2 book in «قسم الكتب»: the first step picks one or both, then
+     * the same checkout runs as one order. See `CourseBookPicker`.
+     *
+     * Neutral throughout — no imperative, no «إنت»: «نكمّل», nouns, passives.
+     * `orderedBefore` is passive on purpose: «طلبته» reads as a boy's verb.
+     */
+    picker: {
+      title: 'كتب الكورس',
+      lead: 'كتاب واحد أو الاتنين في طلب واحد — والشحن مرة واحدة.',
+      groupLabel: 'الكتب المتاحة للكورس',
+      termFirst: 'كتاب الترم الأول',
+      termSecond: 'كتاب الترم التاني',
+      orderedBefore: 'اتطلب قبل كده',
+      /** `{price}` — EGP, formatted. The multi-book discount, when both are picked. */
+      bothDiscount: 'الاتنين مع بعض: خصم {price} ج',
+      noneHint: 'لازم كتاب واحد على الأقل',
+      next: 'نكمّل الطلب',
+      totalNote: 'من غير الشحن — بيتحسب على حسب المحافظة',
+      totalNoteFree: 'شامل الشحن لحد البيت',
+    },
     /** `{price}` — same template as `subscribe.priceLine`. ⚠️ Since «قسم الكتب»
      *  this is the order's TOTAL, delivery included, not the book's own price.
      *  The breakdown that explains it sits above, in the basket summary. */

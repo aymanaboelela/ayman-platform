@@ -34,6 +34,7 @@ import { Achievements } from '@/components/dashboard/achievements';
 import { ContinueWatchingCard } from '@/components/dashboard/continue-watching-card';
 import { DashboardHero } from '@/components/dashboard/dashboard-hero';
 import { EnrolledCourseCard } from '@/components/dashboard/enrolled-course-card';
+import { orderedBookIds, termBooksForCourse } from '@/lib/course-term-books';
 import { ExamCountdownBand } from '@/components/dashboard/exam-countdown-band';
 import { ExamsSection } from '@/components/dashboard/exams-section';
 import { MonthlyExamsSection } from '@/components/dashboard/monthly-exams-section';
@@ -397,6 +398,9 @@ export default async function DashboardPage() {
    */
   const homeBookOrders = bookOrdersForHome(myBookOrders, Date.parse(studentExams.serverTime));
   const bookCovers = bookCoverIndex(bookCatalog);
+  // «اتطلب قبل كده» on the course cards' term-book picker. An array — it is a
+  // client component's prop.
+  const orderedIds = [...orderedBookIds(myBookOrders)];
   const supportHref = waMeHref(settings.contact.whatsapp);
   const booksBlock = (
     <>
@@ -556,6 +560,9 @@ export default async function DashboardPage() {
                   instapay={settings.contact.instapay}
                   vodafoneCash={settings.contact.vodafoneCash}
                   variant={cinema ? 'poster' : 'card'}
+                  termBooks={termBooksForCourse(course, bookCatalog)}
+                  orderedBookIds={orderedIds}
+                  multiBookDiscountCents={bookCatalog.multiBookDiscountCents}
                 />
               ))}
             </div>

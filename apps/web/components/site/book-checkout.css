@@ -1939,3 +1939,130 @@
   font-size: 0.6875rem;
   color: var(--n-10);
 }
+
+/* ---------- the dashboard's term-book picker (`CourseBookPicker`) ----------
+   Step one of this same checkout when a course has a term-1 AND a term-2
+   book: two option cards, a checkbox each, either or both. Shapes borrowed
+   from `.bco-term-opt` so the two «pick one» screens look like one family. */
+
+.bco-pick__lead {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--n-11);
+}
+
+.bco-pick {
+  display: grid;
+  gap: 0.625rem;
+}
+
+@container bco (min-width: 34rem) {
+  .bco-pick {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.bco-pick__opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1.5px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--bco-card);
+  cursor: pointer;
+  transition:
+    border-color var(--d-hover) var(--ease),
+    box-shadow var(--d-hover) var(--ease),
+    background-color var(--d-hover) var(--ease);
+}
+
+@media (hover: hover) {
+  .bco-pick__opt:hover {
+    border-color: color-mix(in oklch, var(--a-9), transparent 45%);
+  }
+}
+
+.bco-pick__opt:has(:focus-visible) {
+  outline: 2px solid var(--a-9);
+  outline-offset: 2px;
+}
+
+.bco-pick__opt[data-checked] {
+  border-color: var(--a-9);
+  background: color-mix(in oklch, var(--a-9), var(--bco-card) 92%);
+  box-shadow: 0 4px 14px color-mix(in oklch, var(--a-9), transparent 82%);
+}
+
+.bco-pick__opt[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+/* 3/4 like the shop's jacket — a book is taller than it is wide. */
+.bco-pick__cover {
+  position: relative;
+  display: block;
+  flex: none;
+  inline-size: 4.25rem;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: var(--n-3);
+  box-shadow: var(--shadow-sm);
+}
+
+.bco-pick__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.1875rem;
+  min-inline-size: 0;
+}
+
+.bco-pick__term {
+  font-size: 0.75rem;
+  font-weight: var(--fw-bold);
+  color: var(--a-11);
+}
+
+.bco-pick__title {
+  font-size: 0.9375rem;
+  font-weight: var(--fw-semibold);
+  color: var(--n-12);
+  line-height: 1.35;
+}
+
+.bco-pick__price {
+  font-weight: var(--fw-bold);
+  color: var(--n-12);
+}
+
+.bco-pick__tag {
+  align-self: flex-start;
+  padding: 0.0625rem 0.5rem;
+  border-radius: var(--r-full);
+  background: color-mix(in oklch, var(--ok), transparent 86%);
+  color: var(--ok);
+  font-size: 0.75rem;
+  font-weight: var(--fw-semibold);
+}
+
+.bco-pick__tag--off {
+  background: color-mix(in oklch, var(--warn), transparent 86%);
+  color: var(--warn);
+}
+
+.bco-pick__check {
+  flex: none;
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+}
+
+.bco-pick__deal {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: var(--fw-semibold);
+  color: var(--ok);
+}
