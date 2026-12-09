@@ -37,6 +37,7 @@ export function liveChatErrorText(status: number | null, payload: unknown): stri
   if (code === 'live_chat_muted') return c.muted;
   if (code === 'live_chat_off') return c.off;
   if (code === 'live_chat_closed') return c.closed;
+  if (code === 'live_chat_busy') return c.busy;
   if (code === 'live_chat_slow' || status === 429) return c.slow;
   return c.failed;
 }

@@ -4,7 +4,7 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import { YoutubeApiClient } from '../youtube-studio/youtube-api.client';
 import type { YoutubeConnectionService } from '../youtube-studio/youtube-connection.service';
 import type { LiveChatRealtime } from './live-chat-realtime';
-import { CHAT_POLL_FLOOR_MS, LiveChatService, frameForStudent, shortName } from './live-chat.service';
+import { CHAT_POLL_FLOOR_MS, LiveChatService, ROOM_PER_SECOND, frameForStudent, shortName } from './live-chat.service';
 import type { LiveService } from './live.service';
 
 const LIVE = '11111111-1111-4111-8111-111111111111';
@@ -30,7 +30,7 @@ function scriptedFetch(routes: [RegExp, Handler][]) {
   return { fetchFn, calls };
 }
 
-function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Handler][]; watched?: boolean; canWatch?: boolean; spent?: number } = {}) {
+function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Handler][]; watched?: boolean; canWatch?: boolean; spent?: number; redisDown?: boolean } = {}) {
   const session: Record<string, unknown> = {
     id: LIVE,
     status: 'live',
@@ -79,7 +79,23 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
       store.set(key, '1');
       return 'OK';
     }),
-    get: jest.fn(async (key: string) => (key.startsWith('live:quota:') ? String(options.spent ?? 0) : store.get(key) ?? null)),
+    get: jest.fn(async (key: string) => {
+      if (options.redisDown) throw new Error('ECONNREFUSED');
+      return key.startsWith('live:quota:') ? String(options.spent ?? 0) : store.get(key) ?? null;
+    }),
+    multi: jest.fn(() => {
+      let key = '';
+      const chain = {
+        incr: (k: string) => ((key = k), chain),
+        expire: () => chain,
+        exec: async () => {
+          const next = Number(store.get(key) ?? 0) + 1;
+          store.set(key, String(next));
+          return [[null, next]];
+        },
+      };
+      return chain;
+    }),
     incrby: jest.fn(async () => 1),
     expire: jest.fn(async () => 1),
   };
@@ -106,7 +122,7 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
     realtime as unknown as LiveChatRealtime,
     redis as never,
   );
-  return { service, session, messages, calls, realtime, redis, prisma };
+  return { service, session, messages, calls, realtime, redis, prisma, live };
 }
 
 describe('shortName', () => {
@@ -132,6 +148,31 @@ describe('LiveChatService — students', () => {
     await k.service.postAsStudent(STUDENT, LIVE, 'أول');
     const error = await k.service.postAsStudent(STUDENT, LIVE, 'تاني').catch((caught: unknown) => caught);
     expect((error as HttpException).getStatus()).toBe(429);
+  });
+
+  it('holds the whole room to a few messages a second, whoever sends them', async () => {
+    const k = kit();
+    const outcomes = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        k.service.postAsStudent({ ...STUDENT, id: `student-${index}` }, LIVE, 'x').then(
+          () => 'ok',
+          (error: HttpException) => (error.getResponse() as { code: string }).code,
+        ),
+      ),
+    );
+    expect(outcomes.filter((outcome) => outcome === 'ok').length).toBeLessThanOrEqual(ROOM_PER_SECOND);
+    expect(outcomes).toContain('live_chat_busy');
+  });
+
+  it('checks access once and loads the messages once for a new stream', async () => {
+    const k = kit();
+    const row = await k.service.rowFor(STUDENT, LIVE);
+    const hello = await k.service.hello(STUDENT, row as never);
+    expect(hello).toMatchObject({ type: 'hello', enabled: true, muted: false });
+    expect(k.live.findForChat).toHaveBeenCalledTimes(1);
+    expect(k.live.assertCanWatch).toHaveBeenCalledTimes(1);
+    expect(k.prisma.liveChatMessage.findMany).toHaveBeenCalledTimes(1);
+    expect(k.realtime.markWatching).toHaveBeenCalledWith(LIVE);
   });
 
   it('refuses a muted student, a closed chat, and anyone who may not watch', async () => {
@@ -229,6 +270,14 @@ describe('LiveChatService — the YouTube bridge', () => {
     const refused = kit({ routes: [[/^GET \/youtube\/v3\/liveChat\/messages$/, () => ({ status: 403, json: { error: { message: 'ended', errors: [{ reason: 'liveChatEnded' }] } } })]] });
     await refused.service.pollDue(new Date(now));
     expect((refused.session.chatNextPollAt as Date).getTime()).toBeGreaterThanOrEqual(now + 24 * 3_600_000);
+  });
+
+  it('stops talking to YouTube when the ledger cannot be read (Redis down)', async () => {
+    const k = kit({ redisDown: true, routes: [[/^GET \/youtube\/v3\/liveChat\/messages$/, () => page([])], [/^POST \/youtube\/v3\/liveChat\/messages$/, () => ({ json: { id: 'yt-1' } })]] });
+    expect(await k.service.pollDue()).toBe(0);
+    const reply = await k.service.postAsTeacher(LIVE, 'teacher-1', 'أهلًا', true);
+    expect(reply.sentToYoutube).toBe(false);
+    expect(k.calls).toHaveLength(0);
   });
 
   it('does not poll when nobody has the chat open', async () => {

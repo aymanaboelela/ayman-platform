@@ -744,17 +744,34 @@ export class LiveService {
     const storage = this.mirror.objectStorage;
     if (storage && !kept) await storage.deletePrefix(mirrorPrefix(row.broadcastId));
 
+    /*
+     * The chat goes with the recording: it is students' words and names, kept
+     * only as long as the broadcast is. Even when the VIDEO stays for a
+     * lecture, the conversation under the live does not travel with it. The
+     * mute list is account ids, so it goes too.
+     */
+    const chat = await this.prisma.liveChatMessage.deleteMany({ where: { liveId: row.id } });
     await this.prisma.liveSession.update({
       where: { id: row.id },
-      data: { status: 'deleted', deletedAt: new Date(), mirrorStatus: 'disabled', concurrentViewers: null, signal: null },
+      data: {
+        status: 'deleted',
+        deletedAt: new Date(),
+        mirrorStatus: 'disabled',
+        concurrentViewers: null,
+        signal: null,
+        mutedUserIds: [],
+        chatPageToken: null,
+        chatNextPollAt: null,
+      },
     });
+    await this.chat.publish(row.id, { type: 'clear' }).catch(() => undefined);
 
     await this.audit.record({
       action: 'live:delete',
       resourceType: LIVE_RESOURCE,
       resourceId: row.id,
       outcome: 'success',
-      metadata: { broadcastId: row.broadcastId, by, keptForLessons: kept },
+      metadata: { broadcastId: row.broadcastId, by, keptForLessons: kept, chatMessagesDeleted: chat.count },
     });
     await this.bustNow();
   }

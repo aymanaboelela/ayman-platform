@@ -131,6 +131,7 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
         { id: COURSE_B, title: 'أولى', year: 1, requiresGrant: true, subjectId: 'subject-1' },
       ]),
     },
+    liveChatMessage: { deleteMany: jest.fn(async () => ({ count: 7 })) },
     lessonVideo: { count: jest.fn(async () => options.lessonUses ?? 0) },
     lessonResource: { count: jest.fn(async () => 0) },
     youtubeConnection: { findUnique: jest.fn(async () => ({ channelTitle: 'قناة المنصة' })) },
@@ -471,6 +472,19 @@ describe('LiveService — review fixes', () => {
     expect(k.calls.some((call) => call.method === 'DELETE' && call.url.pathname === '/youtube/v3/videos')).toBe(false);
     expect(k.storage.deletePrefix).not.toHaveBeenCalled();
     expect(k.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'live:delete', metadata: expect.objectContaining({ keptForLessons: true }) }));
+  });
+
+  it('takes the chat with the recording — students’ words and the mute list', async () => {
+    const k = kit({ lessonUses: 1, routes: [...CREATE_ROUTES, [/^DELETE \/youtube\/v3\/liveStreams$/, () => ({ status: 204 })]] });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, mutedUserIds: [STUDENT] });
+    deletable(k, created.id);
+
+    await new LiveSweeper(k.service).sweep();
+    expect(k.prisma.liveChatMessage.deleteMany).toHaveBeenCalledWith({ where: { liveId: created.id } });
+    expect(k.sessions.get(created.id)!.mutedUserIds).toEqual([]);
+    expect(k.realtime.publish).toHaveBeenCalledWith(created.id, { type: 'clear' });
+    expect(k.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'live:delete', metadata: expect.objectContaining({ chatMessagesDeleted: 7 }) }));
   });
 
   it('tells «مدرّس المادة» grant holders too', async () => {

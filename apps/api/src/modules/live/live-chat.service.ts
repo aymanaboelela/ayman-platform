@@ -27,6 +27,9 @@ export const STUDENT_COOLDOWN_S = 4;
  * At 5 units a poll, 20 s is 15 units a minute — 900 an hour of a broadcast
  * someone is watching with «شات يوتيوب» on. See the PR for the full budget.
  */
+/** Student messages a second across one broadcast — the room's slow mode. */
+export const ROOM_PER_SECOND = 5;
+
 /** YouTube's answers that mean the chat is over for good — no more polling for it. */
 const CHAT_OVER = new Set(['liveChatEnded', 'liveChatNotFound', 'liveChatDisabled', 'forbidden']);
 /** «Never again» for a chat: longer than any broadcast, after which the row is `ended` anyway. */
@@ -81,10 +84,23 @@ export class LiveChatService {
 
   /* ── Reading ─────────────────────────────────────────────────────── */
 
-  async historyFor(viewer: Viewer, liveId: string): Promise<LiveChatHistory> {
+  /**
+   * The broadcast, with the watch check done — ONCE per request. A stream
+   * calls this before it opens (so a refusal is a 403 the page can read) and
+   * hands the row to `hello`, which then loads the messages once.
+   */
+  async rowFor(viewer: Viewer | null, liveId: string): Promise<LiveSession> {
     const row = await this.live.findForChat(liveId);
-    await this.live.assertCanWatch(viewer, row);
-    const messages = await this.recent(liveId);
+    if (viewer) await this.live.assertCanWatch(viewer, row);
+    return row;
+  }
+
+  async historyFor(viewer: Viewer, liveId: string): Promise<LiveChatHistory> {
+    return this.historyOf(viewer, await this.rowFor(viewer, liveId));
+  }
+
+  private async historyOf(viewer: Viewer, row: LiveSession): Promise<LiveChatHistory> {
+    const messages = await this.recent(row.id);
     return {
       enabled: row.chatEnabled,
       muted: row.mutedUserIds.includes(viewer.id),
@@ -103,14 +119,18 @@ export class LiveChatService {
     };
   }
 
-  /** The stream's first frame — the same state `historyFor` gives, plus a mark that someone is watching. */
-  async hello(viewer: Viewer | null, liveId: string): Promise<LiveChatFrame<LiveChatMessage | LiveChatAdminMessage>> {
-    await this.realtime.markWatching(liveId);
+  /**
+   * The stream's first frame, from a row `rowFor` already checked: the last
+   * messages read once, AFTER the stream subscribed (nothing posted in
+   * between is lost), plus the mark that someone is watching.
+   */
+  async hello(viewer: Viewer | null, row: LiveSession): Promise<LiveChatFrame<LiveChatMessage | LiveChatAdminMessage>> {
+    await this.realtime.markWatching(row.id);
     if (viewer === null) {
-      const admin = await this.adminHistory(liveId);
-      return { type: 'hello', enabled: admin.enabled, muted: false, messages: admin.messages };
+      const messages = await this.recent(row.id);
+      return { type: 'hello', enabled: row.chatEnabled, muted: false, messages: messages.map((message) => this.toAdmin(message, row)) };
     }
-    const history = await this.historyFor(viewer, liveId);
+    const history = await this.historyOf(viewer, row);
     return { type: 'hello', enabled: history.enabled, muted: history.muted, messages: history.messages };
   }
 
@@ -128,6 +148,7 @@ export class LiveChatService {
       .set(`live:chat:cd:${liveId}:${viewer.id}`, '1', 'EX', STUDENT_COOLDOWN_S, 'NX')
       .catch(() => 'OK');
     if (fresh !== 'OK') throw new HttpException({ statusCode: 429, message: 'slow down', code: 'live_chat_slow' }, 429);
+    await this.assertRoomFits(liveId);
 
     const message = await this.prisma.liveChatMessage.create({
       data: { liveId, source: 'student', userId: viewer.id, authorName: shortName(viewer.name), body: body.trim() },
@@ -332,6 +353,28 @@ export class LiveChatService {
       where: { id: row.id },
       data: { chatPageToken: page.nextPageToken ?? row.chatPageToken, chatNextPollAt: new Date(now.getTime() + wait) },
     });
+  }
+
+  /**
+   * Slow mode for the WHOLE broadcast: at most `ROOM_PER_SECOND` student
+   * messages a second, whoever sends them. 2,000 students each inside their
+   * own cooldown are still 500 messages a second, and every one is a row plus
+   * a fan-out to every open stream on the VPS the three stacks share. The
+   * teacher is never held by it. A Redis that cannot count lets the message
+   * through — the same Redis carries the fan-out, so nothing spreads anyway.
+   */
+  private async assertRoomFits(liveId: string): Promise<void> {
+    const key = `live:chat:room:${liveId}:${Math.floor(Date.now() / 1000)}`;
+    const count = await this.redis
+      .multi()
+      .incr(key)
+      .expire(key, 3)
+      .exec()
+      .then((replies) => Number(replies?.[0]?.[1] ?? 0))
+      .catch(() => 0);
+    if (count > ROOM_PER_SECOND) {
+      throw new HttpException({ statusCode: 429, message: 'the chat is busy', code: 'live_chat_busy' }, 429);
+    }
   }
 
   /** Copy one of our messages to the YouTube chat, if it is live and 20 units fit. */

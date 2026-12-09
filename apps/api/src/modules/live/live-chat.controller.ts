@@ -128,8 +128,9 @@ export class LiveChatController {
   @Get('stream')
   async stream(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Res() response: Response): Promise<void> {
     // Refused BEFORE the stream opens — a 403 a page can read, not a dead socket.
-    await this.chat.historyFor(user, id);
-    openStream(`s:${user.id}`, response, this.realtime, id, (frame) => frameForStudent(frame, user.id), () => this.chat.hello(user, id), this.logger);
+    // The check runs once; `hello` reuses the row and loads the messages once.
+    const row = await this.chat.rowFor(user, id);
+    openStream(`s:${user.id}`, response, this.realtime, id, (frame) => frameForStudent(frame, user.id), () => this.chat.hello(user, row), this.logger);
   }
 
   /** Per-student cooldown in the service too; this is the route-level ceiling. */
@@ -178,8 +179,8 @@ export class LiveAdminChatController {
   @Throttle({ short: { limit: 3, ttl: seconds(1) }, medium: { limit: 30, ttl: seconds(60) } })
   @Get('chat/stream')
   async stream(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Res() response: Response): Promise<void> {
-    await this.chat.adminHistory(id);
-    openStream(`a:${user.id}`, response, this.realtime, id, (frame) => frame, () => this.chat.hello(null, id), this.logger);
+    const row = await this.chat.rowFor(null, id);
+    openStream(`a:${user.id}`, response, this.realtime, id, (frame) => frame, () => this.chat.hello(null, row), this.logger);
   }
 
   @RequirePermission('social:publish')

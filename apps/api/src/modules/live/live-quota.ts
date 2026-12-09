@@ -46,17 +46,30 @@ export class LiveQuota {
     return this.cap;
   }
 
+  /** Units spent today, for the screen. `0` when the ledger cannot be read — see `fits`. */
   async spent(now = new Date()): Promise<number> {
+    return (await this.read(now)) ?? 0;
+  }
+
+  /**
+   * Would `units` more still fit under today's cap?
+   *
+   * FAILS CLOSED: with Redis down the ledger is blind, and a blind clock-driven
+   * poller is exactly what would burn the shared project's 10,000 units. So
+   * the YouTube side of the chat stops until Redis is back; the platform chat
+   * and the broadcast itself do not ask this question and carry on.
+   */
+  async fits(units: number, now = new Date()): Promise<boolean> {
+    const spent = await this.read(now);
+    return spent !== null && spent + units <= this.cap;
+  }
+
+  private async read(now: Date): Promise<number | null> {
     try {
       return Number((await this.redis.get(keyFor(now))) ?? 0) || 0;
     } catch {
-      return 0;
+      return null;
     }
-  }
-
-  /** Would `units` more still fit under today's cap? */
-  async fits(units: number, now = new Date()): Promise<boolean> {
-    return (await this.spent(now)) + units <= this.cap;
   }
 
   async spend(units: number, now = new Date()): Promise<void> {
@@ -65,8 +78,9 @@ export class LiveQuota {
       await this.redis.incrby(key, units);
       await this.redis.expire(key, 2 * 86_400);
     } catch {
-      // A ledger that cannot be written errs towards spending — the cap is a
-      // guard rail, not a gate the broadcast depends on.
+      // A write that fails here is followed by a `fits` that fails too (same
+      // Redis), so the bridge is already stopping; the broadcast's own status
+      // look never depends on the ledger.
     }
   }
 }
