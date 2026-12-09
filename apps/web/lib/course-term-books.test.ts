@@ -134,12 +134,45 @@ describe('orderedBookIds', () => {
 
   it('counts every order past the address step and skips unpaid and rejected ones', () => {
     const ids = orderedBookIds([
-      { status: 'paid', items: [line('a')] },
-      { status: 'delivered', items: [line('b'), line(null)] },
-      { status: 'address_only', items: [line('c')] },
-      { status: 'rejected', items: [line('d')] },
-      { status: 'shipped', items: [line('a')] },
+      { status: 'paid', courseId: null, items: [line('a')] },
+      { status: 'delivered', courseId: null, items: [line('b'), line(null)] },
+      { status: 'address_only', courseId: null, items: [line('c')] },
+      { status: 'rejected', courseId: null, items: [line('d')] },
+      { status: 'shipped', courseId: null, items: [line('a')] },
     ]);
     expect([...ids].sort()).toEqual(['a', 'b']);
+  });
+
+  describe('legacy course-book orders (bookId null + courseId)', () => {
+    const COURSE = '01a0214f-ac2b-7449-843b-5257dd8dbcb4';
+    const termBooks = { first: y2l1, second: y2l2 };
+
+    it('count as the course’s term-1 book', () => {
+      const ids = orderedBookIds([{ status: 'paid', courseId: COURSE, items: [line(null)] }], {
+        id: COURSE,
+        termBooks,
+      });
+      expect([...ids]).toEqual([y2l1.id]);
+    });
+
+    it('do not count for another course, unpaid, or with no term-1 book to map to', () => {
+      expect(
+        orderedBookIds([{ status: 'paid', courseId: 'other', items: [line(null)] }], { id: COURSE, termBooks }).size,
+      ).toBe(0);
+      expect(
+        orderedBookIds([{ status: 'address_only', courseId: COURSE, items: [line(null)] }], {
+          id: COURSE,
+          termBooks,
+        }).size,
+      ).toBe(0);
+      expect(
+        orderedBookIds([{ status: 'paid', courseId: COURSE, items: [line(null)] }], {
+          id: COURSE,
+          termBooks: { first: null, second: y2l2 },
+        }).size,
+      ).toBe(0);
+      // And without the course at all — the old signature — nothing is guessed.
+      expect(orderedBookIds([{ status: 'paid', courseId: COURSE, items: [line(null)] }]).size).toBe(0);
+    });
   });
 });

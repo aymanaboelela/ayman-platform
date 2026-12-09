@@ -148,3 +148,22 @@ export function courseBook(row: {
     bookUnitCostCents: null,
   };
 }
+
+/**
+ * Has the admin taken the book OFF this course? — the dashboard's term-book
+ * picker reads it (`EnrolledCourse.bookHidden`).
+ *
+ * Not `courseBook(row).bookTitle === null`: that is ALSO null for a course
+ * that simply never had a book of its own, which on his stack is three of the
+ * four live courses — and those are exactly the courses whose students should
+ * be offered the term books. So "hidden" is only an explicit act: the books
+ * feature off for the stack, or a catalogue row LINKED to this course that is
+ * switched off or set to «يتباع من قسم الكتب بس» (`showOnCourse: false`).
+ *
+ * The term books' own `showOnCourse` cannot carry this: `withPlacementNormalised`
+ * forces it false on every book with no `courseId`, which is every term book.
+ */
+export function courseBookHidden(row: { book: Pick<CourseBookRow, 'isActive' | 'showOnCourse'> | null }): boolean {
+  if (!isFeatureEnabled('books')) return true;
+  return row.book !== null && (!row.book.isActive || !row.book.showOnCourse);
+}

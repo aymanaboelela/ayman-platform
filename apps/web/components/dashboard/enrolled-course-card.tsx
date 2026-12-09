@@ -135,13 +135,22 @@ export function EnrolledCourseCard({
   // PUBLISHED course, so a button here on a taken-down course would only ever
   // fail.
   const hasBook = courseBookCtaVisible(course);
+  // The pair, unless the admin took the book off this course (`bookHidden`)
+  // or neither book can be bought right now — two greyed-out options and a
+  // dead «نكمّل» is a worse answer than the old button.
   const termPair =
-    termBooks?.first && termBooks.second ? ([termBooks.first, termBooks.second] as const) : null;
+    !course.bookHidden &&
+    termBooks?.first &&
+    termBooks.second &&
+    (termBooks.first.inStock || termBooks.second.inStock)
+      ? ([termBooks.first, termBooks.second] as const)
+      : null;
   const showBookCta = (termPair !== null || hasBook) && !closed;
 
   // ONE element for both variants, so the poster and the card cannot drift.
   const bookAction = !showBookCta ? null : termPair ? (
     <CourseBookPicker
+      courseId={course.id}
       books={termPair}
       subjectNameAr={course.subjectNameAr}
       orderedBookIds={orderedBookIds}

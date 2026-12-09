@@ -151,6 +151,67 @@ describe('EnrolledCourseCard — term-book picker', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
+  it('drops the picker when the admin took the book off the course (bookHidden)', () => {
+    // With the legacy book still configured: the old button, no picker.
+    render(
+      <EnrolledCourseCard
+        course={{ ...base, bookHidden: true, bookTitle: 'كتاب البرمجة', bookPriceCents: 25000 }}
+        shippingRates={rates}
+        instapay={null}
+        vodafoneCash={null}
+        termBooks={{ first, second }}
+      />,
+    );
+    // The legacy `BookOrderButton` (its dialog needs the app router, so it is
+    // not opened here) — and the picker's trigger is not on the card.
+    expect(screen.getAllByRole('button', { name: copy.bookOrder.cta })).toHaveLength(1);
+    expect(document.querySelector('[data-book-picker]')).toBeNull();
+    cleanup();
+
+    // Without one (the API nulls the pair for a hidden book): no button at all.
+    render(
+      <EnrolledCourseCard
+        course={{ ...base, bookHidden: true }}
+        shippingRates={rates}
+        instapay={null}
+        vodafoneCash={null}
+        termBooks={{ first, second }}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: copy.bookOrder.cta })).not.toBeInTheDocument();
+  });
+
+  it('drops the picker when both term books are out of stock — no dead end', () => {
+    render(
+      <EnrolledCourseCard
+        course={base}
+        shippingRates={rates}
+        instapay={null}
+        vodafoneCash={null}
+        termBooks={{ first: { ...first, inStock: false }, second: { ...second, inStock: false } }}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: copy.bookOrder.cta })).not.toBeInTheDocument();
+  });
+
+  it('keeps the picker when one of the two is in stock, the other marked sold out', () => {
+    render(
+      <EnrolledCourseCard
+        course={base}
+        shippingRates={rates}
+        instapay={null}
+        vodafoneCash={null}
+        termBooks={{ first: { ...first, inStock: false }, second }}
+      />,
+    );
+    expect(document.querySelector('[data-book-picker]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: copy.bookOrder.cta }));
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes[0]).toBeDisabled();
+    expect(boxes[1]).toBeEnabled();
+    expect(screen.getByText(copy.books.outOfStock)).toBeInTheDocument();
+  });
+
   it('shows no button when only one term book exists and the course has no book', () => {
     render(
       <EnrolledCourseCard

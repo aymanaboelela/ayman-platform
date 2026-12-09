@@ -185,6 +185,8 @@ describe('DashboardService', () => {
       const dashboard = await service.forUser(userId);
       const course = dashboard.enrolledCourses.find((entry) => entry.id === courseId);
       expect(course).toMatchObject(row);
+      // No linked catalogue row → not hidden; the picker may show.
+      expect(course?.bookHidden).toBe(false);
     });
   });
 

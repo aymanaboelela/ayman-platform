@@ -398,9 +398,17 @@ export default async function DashboardPage() {
    */
   const homeBookOrders = bookOrdersForHome(myBookOrders, Date.parse(studentExams.serverTime));
   const bookCovers = bookCoverIndex(bookCatalog);
-  // «اتطلب قبل كده» on the course cards' term-book picker. An array — it is a
-  // client component's prop.
-  const orderedIds = [...orderedBookIds(myBookOrders)];
+  // The course cards' term books and «اتطلب قبل كده» per card — arrays, not
+  // Sets: they are a client component's props.
+  const courseBooks = new Map(
+    dashboard.enrolledCourses.map((course) => {
+      const termBooks = termBooksForCourse(course, bookCatalog);
+      return [
+        course.id,
+        { termBooks, ordered: [...orderedBookIds(myBookOrders, { id: course.id, termBooks })] },
+      ] as const;
+    }),
+  );
   const supportHref = waMeHref(settings.contact.whatsapp);
   const booksBlock = (
     <>
@@ -560,8 +568,8 @@ export default async function DashboardPage() {
                   instapay={settings.contact.instapay}
                   vodafoneCash={settings.contact.vodafoneCash}
                   variant={cinema ? 'poster' : 'card'}
-                  termBooks={termBooksForCourse(course, bookCatalog)}
-                  orderedBookIds={orderedIds}
+                  termBooks={courseBooks.get(course.id)?.termBooks}
+                  orderedBookIds={courseBooks.get(course.id)?.ordered}
                   multiBookDiscountCents={bookCatalog.multiBookDiscountCents}
                 />
               ))}

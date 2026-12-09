@@ -78,14 +78,28 @@ export function termBooksForCourse(
  * returned included: the point is «you already have one coming or in hand»,
  * so a second copy is a choice and not an accident. `address_only` (never
  * paid) and `rejected` do not count.
+ *
+ * ## Legacy course-book orders
+ *
+ * Orders placed from the course page before the books had catalogue rows
+ * carry `bookId: null` and only the order's `courseId`. Every one of them
+ * predates the term-2 books (term 2 opened 2026-11), so they were the year's
+ * term-1 book: with `course` given, a null-book line on an order for THAT
+ * course counts as its term-1 book.
  */
 export function orderedBookIds(
-  orders: readonly Pick<BookOrder, 'status' | 'items'>[],
+  orders: readonly Pick<BookOrder, 'status' | 'items' | 'courseId'>[],
+  course?: { id: string; termBooks: CourseTermBooks },
 ): ReadonlySet<string> {
   const ids = new Set<string>();
+  const legacyFirst =
+    course && course.termBooks.first ? { courseId: course.id, bookId: course.termBooks.first.id } : null;
   for (const order of orders) {
     if (order.status === 'address_only' || order.status === 'rejected') continue;
-    for (const line of order.items) if (line.bookId) ids.add(line.bookId);
+    for (const line of order.items) {
+      if (line.bookId) ids.add(line.bookId);
+      else if (legacyFirst && order.courseId === legacyFirst.courseId) ids.add(legacyFirst.bookId);
+    }
   }
   return ids;
 }

@@ -5,6 +5,7 @@ import { copy } from '@ayman/contracts/copy';
 import { formatCopy } from '@ayman/contracts/format';
 import {
   bookMultiDiscountCents,
+  bookOrderTotals,
   type BookCard,
   type BookShippingRates,
 } from '@ayman/contracts/books';
@@ -39,6 +40,7 @@ const p = copy.bookOrder.picker;
  * is a choice the student did not make, and this one is money.
  */
 export function CourseBookPicker({
+  courseId,
   books,
   subjectNameAr,
   orderedBookIds,
@@ -47,6 +49,8 @@ export function CourseBookPicker({
   instapay,
   vodafoneCash,
 }: {
+  /** Scopes the in-progress order in `localStorage` — see `storageScope`. */
+  courseId: string;
   /** Term 1, then term 2 — the order the options are drawn in. */
   books: readonly [BookCard, BookCard];
   /** For the generated cover when a book has no uploaded one. */
@@ -66,8 +70,15 @@ export function CourseBookPicker({
 
   const chosen = books.filter((book) => picked.includes(book.id));
   const lines = chosen.map((book) => ({ book, quantity: 1 }));
-  const itemsCents = chosen.reduce((sum, book) => sum + book.priceCents, 0);
-  const discountCents = bookMultiDiscountCents(lines, multiBookDiscountCents);
+  // `bookOrderTotals`, the API's own arithmetic: it clamps a discount larger
+  // than the books, which a bare subtraction would print as a negative total.
+  const totals = bookOrderTotals(
+    lines.map((line) => ({ unitPriceCents: line.book.priceCents, quantity: line.quantity })),
+    0,
+    bookMultiDiscountCents(lines, multiBookDiscountCents),
+  );
+  const itemsCents = totals.itemsCents;
+  const discountCents = totals.discountCents;
   const freeShipping =
     shippingRates.cairo_giza === 0 && shippingRates.delta === 0 && shippingRates.far === 0;
 
@@ -80,8 +91,17 @@ export function CourseBookPicker({
     if (!next) setStage('pick');
   };
 
+  /* The order is placed (or the duplicate prompt was declined): close, and
+     clear the ticks — leaving both books armed behind «تم» is one tap from
+     ordering them twice. */
+  const finish = () => {
+    setOpen(false);
+    setStage('pick');
+    setPicked([]);
+  };
+
   return (
-    <div className="course-start">
+    <div className="course-start" data-book-picker="">
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent closeLabel={copy.bookOrder.back} className="bco-dialog">
           <DialogHeader className="bco-dialog__head">
@@ -102,6 +122,8 @@ export function CourseBookPicker({
               instapay={instapay}
               vodafoneCash={vodafoneCash}
               onCancel={() => setStage('pick')}
+              onDone={finish}
+              storageScope={`course-books:${courseId}`}
             />
           ) : (
             <div className="bco" data-step="pick">
@@ -172,7 +194,7 @@ export function CourseBookPicker({
                 total={
                   <FooterTotal
                     label={copy.books.total}
-                    value={<Money cents={itemsCents - discountCents} />}
+                    value={<Money cents={totals.totalCents} />}
                     note={chosen.length === 0 ? p.noneHint : freeShipping ? p.totalNoteFree : p.totalNote}
                   />
                 }
