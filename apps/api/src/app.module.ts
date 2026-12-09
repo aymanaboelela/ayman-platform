@@ -78,6 +78,7 @@ import { LiveModule } from './modules/live/live.module';
 import { EngagementModule } from './modules/engagement/engagement.module';
 import { AdminProfileModule } from './modules/admin/profile/admin-profile.module';
 import { PasswordResetModule } from './modules/password-reset/password-reset.module';
+import { LoginLinkModule } from './modules/login-link/login-link.module';
 
 @Module({
   imports: [
@@ -240,6 +241,8 @@ import { PasswordResetModule } from './modules/password-reset/password-reset.mod
     AdminProfileModule,
     // «نسيت كلمة السر» — a code on WhatsApp from the linked number (`passwordReset`).
     PasswordResetModule,
+    // «رابط دخول» — recovery for students the pre-2026-12-04 cookie bug signed out.
+    LoginLinkModule,
   ],
   controllers: [HealthController],
   providers: [

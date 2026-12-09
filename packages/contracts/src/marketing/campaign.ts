@@ -556,8 +556,10 @@ export type WhatsappDevice = z.infer<typeof WhatsappDeviceSchema>;
  * both into a chat the other side opened (`wa_chats`). `otp` is a «نسيت
  * كلمة السر» code (`modules/password-reset`) — counted against the number like
  * everything else, and never a reason for the bot or outreach to follow up.
+ * `login_link` is a «رابط دخول» sent from a student's page
+ * (`@ayman/contracts/admin/login-link`); the bulk ones go out as a campaign.
  */
-export const WHATSAPP_SEND_SOURCES = ['campaign', 'shipping', 'outreach', 'test', 'other', 'bot', 'inbox', 'otp'] as const;
+export const WHATSAPP_SEND_SOURCES = ['campaign', 'shipping', 'outreach', 'test', 'other', 'bot', 'inbox', 'otp', 'login_link'] as const;
 export type WhatsappSendSource = (typeof WHATSAPP_SEND_SOURCES)[number];
 
 /**

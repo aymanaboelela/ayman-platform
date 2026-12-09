@@ -667,6 +667,16 @@ export const AUDIT_ACTIONS = [
    */
   'platform:owner-sign-in',
   /*
+   * «رابط دخول» — a one-time sign-in link sent to a student's WhatsApp
+   * (`admin/login-link.ts`), recovery for the cookies the pre-2026-12-04
+   * rolling bug let expire. `issue` is one row per link minted (never the
+   * token — only its id prefix), `use` per link opened, `refused` per open
+   * that did not sign anyone in, with the reason.
+   */
+  'student:login-link-issue',
+  'student:login-link-use',
+  'student:login-link-refused',
+  /*
    * «ربط Claude». `create`/`revoke` are the key's lifecycle (never the key
    * itself — only its id and hint). `use` is one row per WRITE made with a
    * key, and per request a key was refused: what an assistant changed, and

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type Redis from 'ioredis';
 import {
@@ -33,6 +33,11 @@ import { OutreachService } from '../outreach/outreach.service';
 import { CourseOfferService, DayCouponTakenError, type DayCoupon } from './course-offer.service';
 import { pacingOf } from './campaign.service';
 import type { MarketingCampaign } from '../../generated/prisma/client';
+import { loginLinkCopy } from '@ayman/contracts/copy/login-link';
+import { AuditService } from '../../audit/audit.service';
+import { asLoginLinkStore } from '../../auth/login-link';
+import { loadEnv } from '../../config/env';
+import { mintLoginLinkMessage, revokeUnsentLoginLink } from '../login-link/login-link-message';
 
 /**
  * The drip. One message per tick, at most, across the whole platform.
@@ -129,6 +134,9 @@ export class CampaignRunner {
     @InjectMediaUrl() private readonly mediaUrl: MediaUrlResolver,
     private readonly outreach: OutreachService,
     private readonly offers: CourseOfferService,
+    // Only the login-link campaigns write audit rows from here (one per link
+    // minted). Optional so the specs that build the runner by hand need not.
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   @Cron(CronExpression.EVERY_10_SECONDS)
@@ -287,7 +295,18 @@ export class CampaignRunner {
      * ceiling — because on a course-aware campaign rendering can CREATE the
      * day's coupon, and a day that sends nothing must not leave a code behind.
      */
-    const text = await this.textFor(campaign, recipient, now, state);
+    // «رابط دخول»: each recipient's own one-time link, minted now — see
+    // `loginLinkText`. `mintedLink` is what to revoke if the send then fails.
+    let text: string | null;
+    let mintedLink: string | null = null;
+    let sendTo = recipient.phone;
+    if (campaign.loginLink) {
+      const minted = await this.loginLinkText(campaign, recipient, now, state);
+      if (minted === null) return;
+      ({ text, rowId: mintedLink, phone: sendTo } = minted);
+    } else {
+      text = await this.textFor(campaign, recipient, now, state);
+    }
     if (text === null) return;
 
     if (wantsPlatform) {
@@ -317,12 +336,14 @@ export class CampaignRunner {
       let sendResult: SendResult;
       try {
         sendResult = await this.device.send({
-          phone: recipient.phone,
+          phone: sendTo,
           text,
           imageUrl: image ? this.mediaUrl.resolve(image.storageKey) : null,
           source: 'campaign',
         });
       } catch (error) {
+        // A link that never left must not hold the 24-hour gap shut for the retry.
+        if (mintedLink !== null) await revokeUnsentLoginLink(asLoginLinkStore(this.prisma), mintedLink);
         await this.failed(campaign, recipient.id, recipient.attempts, error, now, state);
         return;
       }
@@ -426,6 +447,49 @@ export class CampaignRunner {
       coupon,
       missingMonths: offer ? missingMonthsPhrase(offer.missing.map((m) => m.monthIndex), offer.openCount) : null,
     });
+  }
+
+  /**
+   * A login-link campaign's message for one recipient (`LoginLinkService.
+   * startBulk`), or `null` when the recipient was settled as skipped.
+   *
+   * Minted HERE, at send time, not when the campaign was queued: a paced
+   * campaign over a thousand students runs for days, and a link minted on day
+   * one would have spent most of its week in the queue. The 24-hour resend
+   * gap is re-checked by the mint itself, so a student who got a link from
+   * their page in the meantime is skipped, not messaged twice. It goes to the
+   * account's CURRENT number, not the one queued: the link opens that account.
+   */
+  private async loginLinkText(
+    campaign: MarketingCampaign,
+    recipient: { id: string; userId: string | null },
+    now: Date,
+    state: RunState,
+  ): Promise<{ text: string; rowId: string; phone: string } | null> {
+    const minted = recipient.userId
+      ? await mintLoginLinkMessage({
+          prisma: asLoginLinkStore(this.prisma),
+          audit: this.audit,
+          appUrl: loadEnv(process.env).APP_URL,
+          userId: recipient.userId,
+          actorUserId: campaign.createdById,
+          via: 'bulk',
+          campaignId: campaign.id,
+          now,
+        })
+      : null;
+    if (minted?.ok) return { text: minted.text, rowId: minted.rowId, phone: minted.phone };
+
+    const results = loginLinkCopy.admin.results;
+    const reason =
+      minted === null
+        ? results.not_student
+        : minted.result.status === 'recent'
+          ? formatCopy(results.recent, { at: minted.result.lastSentAt.toISOString().slice(0, 16).replace('T', ' ') })
+          : results[minted.result.status];
+    await this.settle(recipient.id, { status: 'skipped', error: reason.slice(0, 300) });
+    await this.reschedule(campaign, new Date(now.getTime() + SKIP_DELAY_MS), state);
+    return null;
   }
 
   /** A pause the runner decided, with the sentence the screen shows. */

@@ -12,6 +12,8 @@ import { WaContactsButton } from './wa-contacts-button';
 import { featureEnabled } from '@/lib/entitlements';
 import { WA_CONTACTS_PACING, WA_CONTACTS_TRIAL } from '@ayman/contracts/marketing/wa-contacts';
 import { formatCopy } from '@ayman/contracts/format';
+import Link from 'next/link';
+import { loginLinkCopy } from '@ayman/contracts/copy/login-link';
 
 const ResponseSchema = listResponse(AdminStudentRowSchema);
 
@@ -121,6 +123,12 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                 trial: WA_CONTACTS_TRIAL,
               }}
             />
+          ) : null}
+          {/* «اتعملهم خروج» — students the pre-2026-12-04 cookie bug signed out. */}
+          {can(session, 'student:set-password') ? (
+            <Link href="/admin/students/logged-out" className="inline-flex h-10 items-center whitespace-nowrap rounded-sm border border-line bg-surface-3 px-3 text-[length:var(--fs-text-sm)] font-medium text-fg hover:bg-surface-4 md:h-8">
+              {loginLinkCopy.admin.list.openList}
+            </Link>
           ) : null}
           <SaveContactsButton />
           <SaveContactsButton kind="parents" />
