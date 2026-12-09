@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../../audit/audit.module';
+import { RedisModule } from '../../redis/redis.module';
 import { EntitlementModule } from '../entitlement/entitlement.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { VideoMirrorModule } from '../video-mirror/video-mirror.module';
@@ -14,7 +15,7 @@ import { LiveSweeper } from './live-sweeper.service';
  * `VideoMirrorModule`. The sweeper is a cron, inert without `ScheduleModule`.
  */
 @Module({
-  imports: [AuditModule, NotificationsModule, EntitlementModule, VideoMirrorModule, YoutubeStudioModule],
+  imports: [AuditModule, RedisModule, NotificationsModule, EntitlementModule, VideoMirrorModule, YoutubeStudioModule],
   controllers: [LiveAdminController, LiveController],
   providers: [LiveService, LiveSweeper],
 })

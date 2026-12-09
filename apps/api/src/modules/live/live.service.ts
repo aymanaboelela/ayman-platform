@@ -1,8 +1,10 @@
+import type Redis from 'ioredis';
 import {
   BadGatewayException,
   BadRequestException,
   ForbiddenException,
   HttpException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -24,6 +26,7 @@ import { isFeatureEnabled } from '../../common/entitlements';
 import { loadEnv } from '../../config/env';
 import type { LiveSession } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { REDIS } from '../../redis/redis.module';
 import { EntitlementService } from '../entitlement/entitlement.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { openToken, sealToken, tokenKey } from '../social-posts/token-cipher';
@@ -62,6 +65,27 @@ const NOTIFY_CHUNK = 500;
 const ANNOUNCE_CONCURRENCY = 20;
 
 const ACTIVE: LiveStatus[] = ['scheduled', 'waiting', 'live'];
+
+/**
+ * «لايف دلوقتي» is asked by every open dashboard once a minute — exactly when
+ * a broadcast is on air and the most students are online. Two short Redis
+ * caches keep that off Postgres: the shared list of what is on or due
+ * (busted the moment a status changes), and each student's filtered answer.
+ * A banner that appears half a minute late is the whole cost.
+ */
+const NOW_ROWS_KEY = 'live:now:rows';
+const NOW_ROWS_TTL_S = 30;
+const NOW_USER_TTL_S = 30;
+const nowUserKey = (userId: string) => `live:now:u:${userId}`;
+
+interface NowRow {
+  id: string;
+  title: string;
+  status: LiveStatus;
+  courseIds: string[];
+  scheduledStartAt: string | null;
+  startedAt: string | null;
+}
 
 /** YouTube's `lifeCycleStatus` → ours. `null` = nothing to change. */
 export function statusFromLifecycle(lifecycle: string | undefined, scheduledStartAt: Date | null, now: Date): LiveStatus | null {
@@ -138,6 +162,7 @@ export class LiveService {
     private readonly connection: YoutubeConnectionService,
     private readonly google: YoutubeApiClient,
     private readonly mirror: VideoMirrorService,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   /* ── Admin ─────────────────────────────────────────────────────────── */
@@ -237,6 +262,7 @@ export class LiveService {
       },
     });
 
+    await this.bustNow();
     await this.audit.record({
       action: 'live:create',
       resourceType: LIVE_RESOURCE,
@@ -300,6 +326,33 @@ export class LiveService {
 
   /** «لايف دلوقتي» — reads the table only; the background sweep keeps it fresh. */
   async nowFor(userId: string): Promise<LiveNow> {
+    const rows = await this.nowRows();
+    // The common case — nothing on — costs one Redis read and nothing else.
+    if (rows.length === 0) return { items: [] };
+
+    const cached = await this.cacheGet<LiveNow>(nowUserKey(userId));
+    if (cached) return cached;
+
+    const allowed = await this.accessibleCourses(userId, rows.flatMap((row) => row.courseIds));
+    const answer: LiveNow = {
+      items: rows
+        .filter((row) => row.courseIds.some((courseId) => allowed.has(courseId)))
+        .map((row) => ({
+          id: row.id,
+          title: row.title,
+          status: row.status as 'scheduled' | 'waiting' | 'live',
+          scheduledStartAt: row.scheduledStartAt,
+          startedAt: row.startedAt,
+        })),
+    };
+    await this.cacheSet(nowUserKey(userId), answer, NOW_USER_TTL_S);
+    return answer;
+  }
+
+  /** What is on air or due within the hour — shared by every student, cached. */
+  private async nowRows(): Promise<NowRow[]> {
+    const cached = await this.cacheGet<NowRow[]>(NOW_ROWS_KEY);
+    if (cached) return cached;
     const now = new Date();
     const rows = await this.prisma.liveSession.findMany({
       where: {
@@ -311,20 +364,35 @@ export class LiveService {
       orderBy: [{ startedAt: { sort: 'desc', nulls: 'last' } }, { scheduledStartAt: 'asc' }],
       take: 10,
     });
-    if (rows.length === 0) return { items: [] };
+    const shaped = rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      courseIds: row.courseIds,
+      scheduledStartAt: row.scheduledStartAt?.toISOString() ?? null,
+      startedAt: row.startedAt?.toISOString() ?? null,
+    }));
+    await this.cacheSet(NOW_ROWS_KEY, shaped, NOW_ROWS_TTL_S);
+    return shaped;
+  }
 
-    const allowed = await this.accessibleCourses(userId, rows.flatMap((row) => row.courseIds));
-    return {
-      items: rows
-        .filter((row) => row.courseIds.some((courseId) => allowed.has(courseId)))
-        .map((row) => ({
-          id: row.id,
-          title: row.title,
-          status: row.status as 'scheduled' | 'waiting' | 'live',
-          scheduledStartAt: row.scheduledStartAt?.toISOString() ?? null,
-          startedAt: row.startedAt?.toISOString() ?? null,
-        })),
-    };
+  /** A status changed: the shared list is stale now, not in thirty seconds. */
+  private async bustNow(): Promise<void> {
+    await this.redis.del(NOW_ROWS_KEY).catch(() => undefined);
+  }
+
+  /** Redis down is a slower banner, never a broken one. */
+  private async cacheGet<T>(key: string): Promise<T | null> {
+    try {
+      const raw = await this.redis.get(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async cacheSet(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+    await this.redis.set(key, JSON.stringify(value), 'EX', ttlSeconds).catch(() => undefined);
   }
 
   async watch(user: { id: string; role: string }, id: string): Promise<LiveWatch> {
@@ -434,7 +502,17 @@ export class LiveService {
    * Idempotent: a video already gone (404) is the outcome wanted.
    */
   async removeArtifacts(row: LiveSession, by: 'admin' | 'schedule' | 'cancel' | 'youtube'): Promise<void> {
-    if (by !== 'youtube') {
+    /*
+     * The recording may have been attached to a lecture since (the same id in
+     * `lesson_videos`, or a material). Then the video and its R2 copy belong
+     * to the lecture too: the broadcast leaves the live screens, the files
+     * stay where a lesson still plays them.
+     */
+    const kept = await this.usedByLessons(row.broadcastId);
+
+    if (by !== 'youtube' && kept) {
+      await this.call((token) => this.google.deleteStream(token, row.streamId)).catch(() => undefined);
+    } else if (by !== 'youtube') {
       await this.call(async (token) => {
         await this.google.deleteVideo(token, row.broadcastId).catch(async (error) => {
           if (!(error instanceof YoutubeApiError) || error.status !== 404) throw error;
@@ -448,7 +526,7 @@ export class LiveService {
     }
 
     const storage = this.mirror.objectStorage;
-    if (storage) await storage.deletePrefix(mirrorPrefix(row.broadcastId));
+    if (storage && !kept) await storage.deletePrefix(mirrorPrefix(row.broadcastId));
 
     await this.prisma.liveSession.update({
       where: { id: row.id },
@@ -460,8 +538,18 @@ export class LiveService {
       resourceType: LIVE_RESOURCE,
       resourceId: row.id,
       outcome: 'success',
-      metadata: { broadcastId: row.broadcastId, by },
+      metadata: { broadcastId: row.broadcastId, by, keptForLessons: kept },
     });
+    await this.bustNow();
+  }
+
+  /** Is this YouTube id also a lecture's video or a lesson material's? */
+  async usedByLessons(youtubeId: string): Promise<boolean> {
+    const [lectures, materials] = await Promise.all([
+      this.prisma.lessonVideo.count({ where: { provider: 'youtube', externalId: youtubeId } }),
+      this.prisma.lessonResource.count({ where: { videoExternalId: youtubeId } }),
+    ]);
+    return lectures + materials > 0;
   }
 
   /* ── Internals ─────────────────────────────────────────────────────── */
@@ -506,6 +594,7 @@ export class LiveService {
     }
 
     const updated = await this.prisma.liveSession.update({ where: { id: row.id }, data });
+    if (updated.status !== row.status) await this.bustNow();
     if (wentLive) void this.notifyAudience(updated).catch((error) => this.logger.warn(`live notification failed: ${String(error)}`));
     return updated;
   }
@@ -521,17 +610,28 @@ export class LiveService {
     const now = new Date();
     const courses = await this.prisma.course.findMany({
       where: { id: { in: row.courseIds } },
-      select: { id: true, requiresGrant: true },
+      select: { id: true, requiresGrant: true, subjectId: true },
     });
     const free = courses.filter((course) => !course.requiresGrant).map((course) => course.id);
+    const subjects = [...new Set(courses.map((course) => course.subjectId).filter((id): id is string => Boolean(id)))];
 
     const [grants, enrolled] = await Promise.all([
       this.prisma.accessGrant.findMany({
         where: {
-          courseId: { in: row.courseIds },
           revokedAt: null,
           validFrom: { lte: now },
-          OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+          AND: [
+            // The same scopes `courseAccessScopes` opens a course with —
+            // a «مدرّس المادة» grant included — minus `platform` (free
+            // courses are reached through their enrollments below).
+            {
+              OR: [
+                { scope: { in: ['course', 'term', 'course_month'] }, courseId: { in: row.courseIds } },
+                ...(subjects.length ? [{ scope: 'subject_teacher' as const, subjectId: { in: subjects } }] : []),
+              ],
+            },
+            { OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
+          ],
         },
         select: { userId: true },
         distinct: ['userId'],

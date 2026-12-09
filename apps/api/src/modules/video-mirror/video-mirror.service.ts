@@ -102,6 +102,8 @@ interface Claim {
   mirrorAttempts: number;
   mark: (data: ClaimWrite) => Promise<void>;
   beat: (data: { mirrorAt: Date }) => Promise<void>;
+  /** Runs after a successful run — see the live claim in `step`. */
+  after?: () => Promise<void>;
 }
 
 @Injectable()
@@ -358,6 +360,23 @@ export class VideoMirrorService implements OnModuleDestroy {
           mark: async (data) => void (await this.prisma.liveSession.update({ where, data })),
           beat: async (data) =>
             void (await this.prisma.liveSession.updateMany({ where: { ...where, mirrorStatus: 'mirroring' }, data })),
+          /*
+           * The broadcast deleted while this copy was being made: `removeArtifacts`
+           * already cleared the prefix, and this run then uploaded a ladder
+           * under it. Take it back out — unless a lecture uses the same id
+           * now, in which case the copy is the lecture's.
+           */
+          after: async () => {
+            const now = await this.prisma.liveSession.findUnique({ where, select: { status: true } });
+            if (now?.status !== 'deleted' || this.storage === null) return;
+            const [lectures, materials] = await Promise.all([
+              this.prisma.lessonVideo.count({ where: { provider: 'youtube', externalId: recording.broadcastId } }),
+              this.prisma.lessonResource.count({ where: { videoExternalId: recording.broadcastId } }),
+            ]);
+            if (lectures + materials > 0) return;
+            await this.storage.deletePrefix(mirrorPrefix(recording.broadcastId));
+            this.logger.log({ broadcastId: recording.broadcastId }, 'live recording copy removed — the broadcast was deleted mid-copy');
+          },
         };
       }
     }
@@ -387,6 +406,7 @@ export class VideoMirrorService implements OnModuleDestroy {
     try {
       if (claimed.provider === 'upload') await this.transcodeOne(claimed.externalId);
       else await this.mirrorOne(claimed.externalId);
+      await claimed.after?.();
 
       // Recorded from the run, not from the row: `mirrorOne` returns what it
       // actually uploaded, which is not always the ladder we hoped for.

@@ -43,6 +43,8 @@ function build(pullsFromYouTube: boolean, row: Row | null) {
       },
       // No material waiting either — see the material spec for that queue.
       lessonResource: { findFirst: async () => null },
+      // No finished broadcast waiting for its recording copy either.
+      liveSession: { findFirst: async () => null },
     },
     transcodeOne: async (id: string) => void transcoded.push(id),
     mirrorOne: async (id: string) => void pulled.push(id),

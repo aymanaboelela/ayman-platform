@@ -67,7 +67,7 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
   });
 }
 
-function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, Handler][] } = {}) {
+function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, Handler][]; lessonUses?: number } = {}) {
   const sessions = new Map<string, Row>();
   let seq = 0;
   const notifications: { userId: string; kind: string; payload: unknown }[] = [];
@@ -109,10 +109,12 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
         where.id.in.filter((id) => id === COURSE_A || id === COURSE_B).length,
       ),
       findMany: jest.fn(async () => [
-        { id: COURSE_A, title: 'تانية', year: 2, requiresGrant: true },
-        { id: COURSE_B, title: 'أولى', year: 1, requiresGrant: true },
+        { id: COURSE_A, title: 'تانية', year: 2, requiresGrant: true, subjectId: 'subject-1' },
+        { id: COURSE_B, title: 'أولى', year: 1, requiresGrant: true, subjectId: 'subject-1' },
       ]),
     },
+    lessonVideo: { count: jest.fn(async () => options.lessonUses ?? 0) },
+    lessonResource: { count: jest.fn(async () => 0) },
     youtubeConnection: { findUnique: jest.fn(async () => ({ channelTitle: 'قناة المنصة' })) },
     accessGrant: { findMany: jest.fn(async () => [{ userId: STUDENT }, { userId: 'student-2' }]) },
     enrollment: { findMany: jest.fn(async () => []) },
@@ -140,6 +142,12 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
   const announce = { announceAll: jest.fn(async () => undefined) };
   const storage = { deletePrefix: jest.fn(async () => undefined) };
   const mirror = { publicUrl: 'https://vtest.example', enabled: true, objectStorage: storage };
+  const store = new Map<string, string>();
+  const redis = {
+    get: jest.fn(async (key: string) => store.get(key) ?? null),
+    set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
+    del: jest.fn(async (key: string) => void store.delete(key)),
+  };
 
   const service = new LiveService(
     prisma as unknown as PrismaService,
@@ -149,8 +157,9 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
     connection as unknown as YoutubeConnectionService,
     new YoutubeApiClient(fetchFn),
     mirror as unknown as VideoMirrorService,
+    redis as unknown as never,
   );
-  return { service, prisma, sessions, calls, audit, announce, storage, notifications, entitlement };
+  return { service, prisma, sessions, calls, audit, announce, storage, notifications, entitlement, redis };
 }
 
 /** The three calls `create` makes, answered the way YouTube does. */
@@ -415,5 +424,61 @@ describe('LiveService — the stream key', () => {
     const created = await k.service.create(createInput(), 'admin-1');
     expect((await k.service.one(created.id, true)).ingest?.streamKey).toBe('abcd-efgh-ijkl');
     expect((await k.service.one(created.id, false)).ingest).toBeNull();
+  });
+});
+
+describe('LiveService — review fixes', () => {
+  const deletable = (k: ReturnType<typeof kit>, id: string) =>
+    k.sessions.set(id, { ...k.sessions.get(id)!, status: 'ended', scheduledDeleteAt: new Date(Date.now() - 1000) });
+
+  it('never deletes a recording a lecture now uses — not on YouTube, not in R2', async () => {
+    const k = kit({ lessonUses: 1, routes: [...CREATE_ROUTES, [/^DELETE \/youtube\/v3\/liveStreams$/, () => ({ status: 204 })]] });
+    const created = await k.service.create(createInput(), 'admin-1');
+    deletable(k, created.id);
+
+    await new LiveSweeper(k.service).sweep();
+    expect(k.sessions.get(created.id)!.status).toBe('deleted');
+    expect(k.calls.some((call) => call.method === 'DELETE' && call.url.pathname === '/youtube/v3/videos')).toBe(false);
+    expect(k.storage.deletePrefix).not.toHaveBeenCalled();
+    expect(k.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'live:delete', metadata: expect.objectContaining({ keptForLessons: true }) }));
+  });
+
+  it('tells «مدرّس المادة» grant holders too', async () => {
+    const k = kit({
+      routes: [
+        ...CREATE_ROUTES,
+        [/^GET \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { items: [{ id: 'bcast111111', status: { lifeCycleStatus: 'live' } }] } })],
+        [/^GET \/youtube\/v3\/liveStreams$/, () => ({ json: { items: [] } })],
+      ],
+    });
+    await k.service.create(createInput(), 'admin-1');
+    await k.service.refreshDue([...k.sessions.values()] as never, 0);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const where = (k.prisma.accessGrant.findMany.mock.calls[0] as unknown as [{ where: unknown }])[0].where;
+    expect(JSON.stringify(where)).toContain('"scope":"subject_teacher"');
+    expect(JSON.stringify(where)).toContain('subject-1');
+  });
+
+  it('answers the banner from Redis, and forgets the shared list when a status changes', async () => {
+    const k = kit({ routes: CREATE_ROUTES, access: [`${STUDENT}:${COURSE_A}`] });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, status: 'live' });
+
+    await k.service.nowFor(STUDENT);
+    const reads = k.prisma.liveSession.findMany.mock.calls.length;
+    const checks = k.entitlement.resolveCourseAccess.mock.calls.length;
+    await k.service.nowFor(STUDENT);
+    expect(k.prisma.liveSession.findMany.mock.calls.length).toBe(reads);
+    expect(k.entitlement.resolveCourseAccess.mock.calls.length).toBe(checks);
+
+    await k.service.create(createInput(), 'admin-1');
+    expect(k.redis.del).toHaveBeenCalledWith('live:now:rows');
+  });
+
+  it('costs no entitlement check at all when nothing is on', async () => {
+    const k = kit();
+    expect((await k.service.nowFor(STUDENT)).items).toEqual([]);
+    expect(k.entitlement.resolveCourseAccess).not.toHaveBeenCalled();
   });
 });
