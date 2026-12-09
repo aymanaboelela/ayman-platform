@@ -201,6 +201,8 @@ export function BookOrderPanel({
   resumeOrderId,
   summaryLines,
   onCancel,
+  onDone,
+  storageScope,
 }: {
   /**
    * The course-book flow: this course's own printed textbook, one copy.
@@ -265,8 +267,27 @@ export function BookOrderPanel({
    * second summary box the CALLER drew above the panel — «ملخص مكرر مرتين».
    */
   summaryLines?: readonly BookOrderSummaryLine[];
+  /** «رجوع» on the address step — and, when `onDone` is not given, every exit. */
   onCancel: () => void;
+  /**
+   * The flow is OVER: «تم» after paying / on an order already paid, and
+   * «لا، مش عايز طلب تاني» on the duplicate prompt.
+   *
+   * Separate from `onCancel` for a caller with a step BEFORE this panel — the
+   * dashboard's term-book picker maps «رجوع» to "back to the choice", and
+   * routing «تم» there too dropped a student who had just paid onto the same
+   * picker with both books still ticked, one tap from a second order.
+   * Defaults to `onCancel`, so the shop and the course page are unchanged.
+   */
+  onDone?: () => void;
+  /**
+   * Where `localStorage` keeps the in-progress order when this is a basket
+   * (`items`) that is not the shop's — see `storageKey` below. Ignored on the
+   * course flow.
+   */
+  storageScope?: string;
 }) {
+  const finish = onDone ?? onCancel;
   /*
    * What `localStorage` remembers this in-progress order under.
    *
@@ -276,7 +297,9 @@ export function BookOrderPanel({
    * unfinished basket should replace the first rather than accumulate keys
    * nobody will ever read again. See `book-order-storage.ts`.
    */
-  const storageKey = courseId ?? CART_ORDER_KEY;
+  // The dashboard picker's basket gets its own scope (`storageScope`): sharing
+  // `CART_ORDER_KEY` let it resume — or overwrite — the /books basket's order.
+  const storageKey = courseId ?? storageScope ?? CART_ORDER_KEY;
   /* The shop's basket, comparable — `null` on the course flow and on «كتبي»,
      where the order to resume is the one asked for. See `orderMatchesCart`. */
   const cartKey = items && resumeOrderId === undefined ? cartKeyOf(items) : null;
@@ -940,7 +963,7 @@ export function BookOrderPanel({
         total={order ? <Money cents={order.amountCents} /> : undefined}
         note={order ? c.totalIncludesShipping : undefined}
         primary={
-          <Button type="button" className="bco-primary" onClick={onCancel}>
+          <Button type="button" className="bco-primary" onClick={finish}>
             {c.done}
           </Button>
         }
@@ -1003,7 +1026,7 @@ export function BookOrderPanel({
           </button>
         }
         primary={
-          <Button type="button" className="bco-primary" onClick={onCancel}>
+          <Button type="button" className="bco-primary" onClick={finish}>
             {c.duplicateCancel}
           </Button>
         }

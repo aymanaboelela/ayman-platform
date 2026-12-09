@@ -34,6 +34,7 @@ import { Achievements } from '@/components/dashboard/achievements';
 import { ContinueWatchingCard } from '@/components/dashboard/continue-watching-card';
 import { DashboardHero } from '@/components/dashboard/dashboard-hero';
 import { EnrolledCourseCard } from '@/components/dashboard/enrolled-course-card';
+import { orderedBookIds, termBooksForCourse } from '@/lib/course-term-books';
 import { ExamCountdownBand } from '@/components/dashboard/exam-countdown-band';
 import { ExamsSection } from '@/components/dashboard/exams-section';
 import { MonthlyExamsSection } from '@/components/dashboard/monthly-exams-section';
@@ -397,6 +398,17 @@ export default async function DashboardPage() {
    */
   const homeBookOrders = bookOrdersForHome(myBookOrders, Date.parse(studentExams.serverTime));
   const bookCovers = bookCoverIndex(bookCatalog);
+  // The course cards' term books and «اتطلب قبل كده» per card — arrays, not
+  // Sets: they are a client component's props.
+  const courseBooks = new Map(
+    dashboard.enrolledCourses.map((course) => {
+      const termBooks = termBooksForCourse(course, bookCatalog);
+      return [
+        course.id,
+        { termBooks, ordered: [...orderedBookIds(myBookOrders, { id: course.id, termBooks })] },
+      ] as const;
+    }),
+  );
   const supportHref = waMeHref(settings.contact.whatsapp);
   const booksBlock = (
     <>
@@ -556,6 +568,9 @@ export default async function DashboardPage() {
                   instapay={settings.contact.instapay}
                   vodafoneCash={settings.contact.vodafoneCash}
                   variant={cinema ? 'poster' : 'card'}
+                  termBooks={courseBooks.get(course.id)?.termBooks}
+                  orderedBookIds={courseBooks.get(course.id)?.ordered}
+                  multiBookDiscountCents={bookCatalog.multiBookDiscountCents}
                 />
               ))}
             </div>

@@ -721,6 +721,26 @@ export const EnrolledCourseSchema = z.object({
   bookTitle: z.string().nullable(),
   bookPriceCents: z.number().int().nullable(),
   /**
+   * The course's cell in «قسم الكتب» — what `termBooksForCourse` matches the
+   * catalogue's term books against, so «اطلب الكتاب» on the dashboard card can
+   * offer «كتاب الترم الأول» / «كتاب الترم التاني» instead of the course's one
+   * legacy book.
+   *
+   * OPTIONAL on purpose: a payload without them (an older API build during a
+   * deploy, a test fixture) matches nothing, and nothing matching is exactly
+   * the card's old behaviour — never a wrong book.
+   */
+  subjectId: z.string().optional(),
+  year: z.number().int().optional(),
+  forGeneral: z.boolean().optional(),
+  forLanguages: z.boolean().optional(),
+  /**
+   * The admin took the book off this course (books off for the stack, or the
+   * course's linked catalogue row inactive / «قسم الكتب بس») — the term-book
+   * picker stays away. See `courseBookHidden` (api). Optional; absent = not hidden.
+   */
+  bookHidden: z.boolean().optional(),
+  /**
    * «ميعاد المحاضرة» — the one line the instructor wrote for THIS course, as
    * they wrote it. `null` for every course nobody has written one for, which
    * is most of them.

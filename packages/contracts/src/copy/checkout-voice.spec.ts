@@ -105,6 +105,8 @@ const BOOK_CHECKOUT_KEYS = [
 const CHECKOUT = [
   ...lines(copy.subscribe, 'subscribe'),
   ...BOOK_CHECKOUT_KEYS.map((key) => [`bookOrder.${key}`, copy.bookOrder[key]] as [string, string]),
+  // The dashboard's term-book picker — step one of the same book checkout.
+  ...lines(copy.bookOrder.picker, 'bookOrder.picker'),
 ];
 
 describe('the checkouts’ voice', () => {

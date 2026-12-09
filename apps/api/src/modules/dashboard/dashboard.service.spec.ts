@@ -174,6 +174,20 @@ describe('DashboardService', () => {
       expect(course?.bookPriceCents).toBe(25000);
       expect(() => DashboardSchema.parse(dashboard)).not.toThrow();
     });
+
+    // The course's cell in «قسم الكتب» — what the card's term-book picker
+    // matches the shop catalogue against (`termBooksForCourse`, web).
+    it('carries the course cell the term-book picker matches on', async () => {
+      const row = await prisma.course.findUniqueOrThrow({
+        where: { id: courseId },
+        select: { subjectId: true, year: true, forGeneral: true, forLanguages: true },
+      });
+      const dashboard = await service.forUser(userId);
+      const course = dashboard.enrolledCourses.find((entry) => entry.id === courseId);
+      expect(course).toMatchObject(row);
+      // No linked catalogue row → not hidden; the picker may show.
+      expect(course?.bookHidden).toBe(false);
+    });
   });
 
   /*

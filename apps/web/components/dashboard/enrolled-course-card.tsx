@@ -7,6 +7,8 @@ import { subscriptionExpiryLabel } from '@/lib/subscription-expiry';
 import { CourseArt } from '@/components/course-art';
 import { BookOrderButton } from '@/components/site/book-order-button';
 import { courseBookCtaVisible } from '@/lib/course-book';
+import type { CourseTermBooks } from '@/lib/course-term-books';
+import { CourseBookPicker } from './course-book-picker';
 
 import { LessonProgressBar } from '@/components/player/lesson-progress-bar';
 
@@ -54,6 +56,15 @@ import { LessonProgressBar } from '@/components/player/lesson-progress-bar';
  * clickable (`after:absolute after:inset-0` on the `<Link>` above), and
  * without a higher stacking context a tap on this button would hit that
  * overlay first and navigate into the course instead of opening the dialog.
+ *
+ * ## Term books (2026-12-09)
+ *
+ * When «قسم الكتب» has BOTH a term-1 and a term-2 book for this course's cell
+ * (`termBooksForCourse`, computed by the page from the catalogue it already
+ * loads), the button opens `CourseBookPicker` instead — one or both books, one
+ * order. Anything less than the pair keeps the old behaviour exactly: the
+ * course's own book, or no button. A stack with no term books sees no change,
+ * which is why this needs no tenant gate.
  */
 export function EnrolledCourseCard({
   course,
@@ -61,8 +72,17 @@ export function EnrolledCourseCard({
   instapay,
   vodafoneCash,
   variant = 'card',
+  termBooks,
+  orderedBookIds = [],
+  multiBookDiscountCents = 0,
 }: {
   course: EnrolledCourse;
+  /** This course's term books in the shop — see the «Term books» note above. */
+  termBooks?: CourseTermBooks;
+  /** Books the student already has a real order for (`orderedBookIds`). */
+  orderedBookIds?: readonly string[];
+  /** `BookCatalog.multiBookDiscountCents` — the picker quotes it when both are picked. */
+  multiBookDiscountCents?: number;
   /** The three delivery rates, from `getBookShippingRates()` — see `BookOrderButton`. */
   shippingRates: BookShippingRates;
   /** `contact.instapay`, E.164 or `null` — same prop `BookOrderButton`
@@ -115,7 +135,40 @@ export function EnrolledCourseCard({
   // PUBLISHED course, so a button here on a taken-down course would only ever
   // fail.
   const hasBook = courseBookCtaVisible(course);
-  const showBookCta = hasBook && !closed;
+  // The pair, unless the admin took the book off this course (`bookHidden`)
+  // or neither book can be bought right now — two greyed-out options and a
+  // dead «نكمّل» is a worse answer than the old button.
+  const termPair =
+    !course.bookHidden &&
+    termBooks?.first &&
+    termBooks.second &&
+    (termBooks.first.inStock || termBooks.second.inStock)
+      ? ([termBooks.first, termBooks.second] as const)
+      : null;
+  const showBookCta = (termPair !== null || hasBook) && !closed;
+
+  // ONE element for both variants, so the poster and the card cannot drift.
+  const bookAction = !showBookCta ? null : termPair ? (
+    <CourseBookPicker
+      courseId={course.id}
+      books={termPair}
+      subjectNameAr={course.subjectNameAr}
+      orderedBookIds={orderedBookIds}
+      shippingRates={shippingRates}
+      multiBookDiscountCents={multiBookDiscountCents}
+      instapay={instapay}
+      vodafoneCash={vodafoneCash}
+    />
+  ) : (
+    <BookOrderButton
+      courseId={course.id}
+      bookTitle={course.bookTitle as string}
+      bookPriceCents={course.bookPriceCents as number}
+      shippingRates={shippingRates}
+      instapay={instapay}
+      vodafoneCash={vodafoneCash}
+    />
+  );
 
   const done = course.progressPercent >= 100;
   const cta = comingSoon
@@ -197,14 +250,7 @@ export function EnrolledCourseCard({
 
         {showBookCta ? (
           <div className="home-course__book enrolled-course-card__book">
-            <BookOrderButton
-              courseId={course.id}
-              bookTitle={course.bookTitle as string}
-              bookPriceCents={course.bookPriceCents as number}
-              shippingRates={shippingRates}
-              instapay={instapay}
-              vodafoneCash={vodafoneCash}
-            />
+            {bookAction}
           </div>
         ) : null}
       </article>
@@ -306,14 +352,7 @@ export function EnrolledCourseCard({
               different things a student presses for two different reasons. */}
           {showBookCta ? (
             <div className="enrolled-course-card__book relative z-10">
-              <BookOrderButton
-                courseId={course.id}
-                bookTitle={course.bookTitle as string}
-                bookPriceCents={course.bookPriceCents as number}
-                shippingRates={shippingRates}
-                instapay={instapay}
-                vodafoneCash={vodafoneCash}
-              />
+              {bookAction}
             </div>
           ) : null}
         </div>
