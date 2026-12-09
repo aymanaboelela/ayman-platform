@@ -93,6 +93,15 @@ export interface ActiveDeviceLookup {
    * wrong limit without anything failing.
    */
   maxDevicesFor(userId: string): Promise<number | null>;
+  /**
+   * Staff (any role but `student`) are never held to a device limit. The
+   * limit exists to stop students sharing one paid account; an instructor's
+   * admin account is meant to be open on his phone, his laptop, his
+   * assistant's laptop and the centre's PC. Held to two, the admin account
+   * of one stack (2026-12-09) refused every new sign-in, and the screen that
+   * frees a slot is behind that very sign-in, so nobody could get back in.
+   */
+  isStaff(userId: string): Promise<boolean>;
 }
 
 /**
@@ -179,6 +188,12 @@ export class PrismaActiveDeviceLookup implements ActiveDeviceLookup {
       select: { maxDevices: true },
     });
     return row?.maxDevices ?? null;
+  }
+
+  /** `role !== 'student'` is the house test for staff (`wa-bot-identity`, `students.service`). */
+  async isStaff(userId: string): Promise<boolean> {
+    const row = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    return row !== null && row.role !== 'student';
   }
 }
 
@@ -269,10 +284,12 @@ export class DeviceLimitGate {
     try {
       if (!(await this.flag.enabled())) return { admitted: true };
       const { deviceName } = parseUserAgent(userAgent);
-      const [active, override] = await Promise.all([
+      const [active, override, staff] = await Promise.all([
         this.devices.activeDevices(userId),
         this.devices.maxDevicesFor(userId),
+        this.devices.isStaff(userId),
       ]);
+      if (staff) return { admitted: true };
       const limit = effectiveMaxDevices(override);
       return admitsDevice(active, { deviceId, deviceName }, limit) ? { admitted: true } : { admitted: false, limit };
     } catch (error) {

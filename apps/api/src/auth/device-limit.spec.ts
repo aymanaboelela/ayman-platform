@@ -41,12 +41,16 @@ class FakeDevices implements ActiveDeviceLookup {
   constructor(
     public names: (string | ActiveDevice)[],
     public override: number | null = null,
+    public staff = false,
   ) {}
   async activeDevices(): Promise<ActiveDevice[]> {
     return this.names.map((entry) => (typeof entry === 'string' ? legacy(entry) : entry));
   }
   async maxDevicesFor(): Promise<number | null> {
     return this.override;
+  }
+  async isStaff(): Promise<boolean> {
+    return this.staff;
   }
 }
 
@@ -134,6 +138,10 @@ describe('DeviceLimitGate — the flag is the switch, and off is the default', (
         asked = true;
         return 1;
       },
+      async isStaff() {
+        asked = true;
+        return false;
+      },
     };
     const gate = new DeviceLimitGate(new CachedFlag(async () => false, false), devices);
 
@@ -176,6 +184,9 @@ describe('DeviceLimitGate — the flag is the switch, and off is the default', (
       },
       async maxDevicesFor() {
         return null;
+      },
+      async isStaff() {
+        return false;
       },
     };
     const gate = new DeviceLimitGate(alwaysOn(), devices);
@@ -258,9 +269,29 @@ describe('DeviceLimitGate — the account\'s own limit', () => {
       async maxDevicesFor() {
         throw new Error('connection terminated');
       },
+      async isStaff() {
+        return false;
+      },
     };
     const gate = new DeviceLimitGate(alwaysOn(), devices);
     expect(await gate.check('user-1', ANDROID_UA)).toEqual({ admitted: true });
+  });
+});
+
+describe('DeviceLimitGate — staff are never held to a limit', () => {
+  it('admits an admin on a third device, with the flag on', async () => {
+    const gate = new DeviceLimitGate(alwaysOn(), new FakeDevices([SAFARI_IOS, EDGE_WINDOWS], null, true));
+    expect(await gate.check('admin-1', ANDROID_UA)).toEqual({ admitted: true });
+  });
+
+  it('admits staff even when the account was lowered to one device', async () => {
+    const gate = new DeviceLimitGate(alwaysOn(), new FakeDevices([SAFARI_IOS], 1, true));
+    expect(await gate.admits('admin-1', ANDROID_UA)).toBe(true);
+  });
+
+  it('still refuses a student on the same third device', async () => {
+    const gate = new DeviceLimitGate(alwaysOn(), new FakeDevices([SAFARI_IOS, EDGE_WINDOWS], null, false));
+    expect(await gate.check('student-1', ANDROID_UA)).toEqual({ admitted: false, limit: MAX_DEVICES_PER_ACCOUNT });
   });
 });
 
