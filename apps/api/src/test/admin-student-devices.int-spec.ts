@@ -235,6 +235,9 @@ describe('the per-account limit is the one the gate reads', () => {
     const actor = await makeUser('admin');
 
     expect(await gateLookup.maxDevicesFor(student)).toBeNull();
+    // Staff skip the limit entirely (`DeviceLimitGate.check`); a student never does.
+    expect(await gateLookup.isStaff(student)).toBe(false);
+    expect(await gateLookup.isStaff(actor)).toBe(true);
 
     await service.setDeviceLimit(student, { maxDevices: 4 }, actor);
     expect(await gateLookup.maxDevicesFor(student)).toBe(4);
