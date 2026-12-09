@@ -1,5 +1,6 @@
 import type { StudentNotification } from '@ayman/contracts/notifications';
 import { copy } from '@ayman/contracts/copy';
+import { liveCopy } from '@ayman/contracts/copy/live';
 import { formatCopy } from '@ayman/contracts/format';
 import { isFeatureEnabled } from '../../common/entitlements';
 import { IS_AYMAN } from '../../common/tenant';
@@ -343,6 +344,16 @@ export function pushPayloadFor(entry: StudentNotification): PushPayload | null {
         url: '/essay',
         // One tray entry per answer: two marked on the same day are two things.
         tag: `essay-marked-${entry.submissionId}`,
+      };
+
+    // «لايف دلوقتي» — the one student event that is over if they hear late.
+    // To OUR watch page, never a YouTube address; one tray line per broadcast.
+    case 'live_started':
+      return {
+        title: entry.title ? liveCopy.notification.title(entry.title) : liveCopy.notification.titleNoName,
+        body: liveCopy.notification.body,
+        url: `/live/${encodeURIComponent(entry.liveId)}`,
+        tag: `live-${entry.liveId}`,
       };
 
     default:

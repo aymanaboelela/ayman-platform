@@ -15,6 +15,7 @@ import {
   Wallet,
   NotebookPen,
   MonitorPlay,
+  Radio,
 } from 'lucide-react';
 import type { StudentNotification } from '@ayman/contracts/notifications';
 
@@ -123,6 +124,8 @@ export function iconFor(entry: StudentNotification) {
       return CircleAlert;
     case 'youtube_new_video':
       return MonitorPlay;
+    case 'live_started':
+      return Radio;
     // An account taking lectures in bulk — the same `CircleAlert` as every
     // other «something is wrong» row.
     case 'video_key_burst':
@@ -144,6 +147,7 @@ export function toneFor(entry: StudentNotification): NotificationTone {
     case 'assistant_question_received':
     case 'homework_submitted':
     case 'youtube_new_video':
+    case 'live_started':
       return 'answer';
     case 'quiz_graded':
     case 'homework_reviewed':

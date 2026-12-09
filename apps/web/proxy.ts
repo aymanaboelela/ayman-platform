@@ -197,6 +197,9 @@ export const PROTECTED_PREFIXES = [
   // «دعوة صحابك» — the student's own share link, read with `apiGetAuthed`.
   // NOT `/r/<code>`: that one is for the visitor who has no account yet.
   '/invite',
+  // «البث المباشر» — a broadcast is for subscribers, read with `apiGetAuthed`;
+  // a signed-out visitor goes to log in and comes back to the same broadcast.
+  '/live',
 ] as const;
 
 /**

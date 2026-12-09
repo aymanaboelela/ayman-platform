@@ -55,6 +55,7 @@ import {
   Clapperboard,
   GalleryHorizontalEnd,
   MonitorPlay,
+  Radio,
 } from 'lucide-react';
 import type { Entitlements, FeatureKey } from '@ayman/contracts/admin/entitlements';
 import { copy } from '@ayman/contracts/copy/admin';
@@ -64,6 +65,7 @@ import { reservationsCopy } from '@ayman/contracts/copy/center-reservations';
 import { designsCopy } from '@ayman/contracts/copy/designs';
 import { socialPostsCopy } from '@ayman/contracts/copy/social-posts';
 import { youtubeStudioCopy } from '@ayman/contracts/copy/youtube-studio';
+import { liveCopy } from '@ayman/contracts/copy/live';
 import { montageCopy } from '@ayman/contracts/copy/montage';
 import { promoBannersCopy } from '@ayman/contracts/copy/promo-banners';
 import { subscribersCopy } from '@ayman/contracts/copy/subscribers';
@@ -634,6 +636,16 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
     icon: MonitorPlay,
     permission: 'social:read',
     feature: 'youtubeStudio',
+    group: 'messages',
+  },
+  {
+    // «البث المباشر» — beside «يوتيوب»: the same channel, its own entitlement,
+    // so a stack can have the live screen without the editing studio.
+    href: '/admin/live',
+    labelAr: liveCopy.nav,
+    icon: Radio,
+    permission: 'social:read',
+    feature: 'live',
     group: 'messages',
   },
 

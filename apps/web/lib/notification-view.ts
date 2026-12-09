@@ -1,4 +1,5 @@
 import { copy } from '@ayman/contracts/copy';
+import { liveCopy } from '@ayman/contracts/copy/live';
 import { formatCopy, formatMark } from '@ayman/contracts/format';
 import type { StudentNotification } from '@ayman/contracts/notifications';
 import { ASSISTANT_OPEN_PARAM } from './assistant-mount';
@@ -491,6 +492,15 @@ export function describeNotification(entry: StudentNotification): NotificationVi
         detail: null,
         subtitle: c.videoKeyBurstSubtitle,
         href: `/admin/students/${encodeURIComponent(entry.studentId)}`,
+      };
+
+    // «لايف دلوقتي» — to OUR watch page, never a YouTube address.
+    case 'live_started':
+      return {
+        title: entry.title ? liveCopy.notification.title(entry.title) : liveCopy.notification.titleNoName,
+        detail: null,
+        subtitle: liveCopy.notification.body,
+        href: `/live/${encodeURIComponent(entry.liveId)}`,
       };
   }
 }

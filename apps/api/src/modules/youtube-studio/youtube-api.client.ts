@@ -95,6 +95,30 @@ export interface RawVideo {
   status?: { privacyStatus?: string };
   statistics?: { viewCount?: string; likeCount?: string };
   contentDetails?: { duration?: string };
+  liveStreamingDetails?: { concurrentViewers?: string; actualStartTime?: string; actualEndTime?: string };
+}
+
+/** `liveBroadcasts` — only what «البث المباشر» reads. */
+export interface RawBroadcast {
+  id: string;
+  snippet?: { title?: string; scheduledStartTime?: string; actualStartTime?: string; actualEndTime?: string };
+  status?: { lifeCycleStatus?: string; privacyStatus?: string };
+  contentDetails?: { boundStreamId?: string };
+}
+
+/** `liveStreams` — the ingest point and how healthy the signal is. */
+export interface RawStream {
+  id: string;
+  cdn?: {
+    ingestionInfo?: { ingestionAddress?: string; backupIngestionAddress?: string; streamName?: string };
+  };
+  status?: { streamStatus?: string; healthStatus?: { status?: string } };
+}
+
+/** What `liveBroadcasts.insert` is told. Unlisted, embeddable, starts and stops with the encoder. */
+export interface BroadcastDraft {
+  title: string;
+  scheduledStartTime: string;
 }
 
 export interface RawCaption {
@@ -350,5 +374,117 @@ export class YoutubeApiClient {
     });
     if (!response.ok) throw await failure(response);
     return response.text();
+  }
+
+  /* ── «البث المباشر» ────────────────────────────────────────────────────
+   *
+   * Quota (per call): insert/bind/transition/delete 50 each, list 1. One
+   * broadcast end to end is ~250 units of the project's 10,000 a day; the
+   * status poll is 2 units a look, which is why `LiveService` paces it.
+   */
+
+  private async send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, params: Record<string, string>, accessToken: string, body?: unknown): Promise<T | null> {
+    const url = new URL(`${API}/${path}`);
+    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+    const response = await this.fetchFn(url.toString(), {
+      method,
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        accept: 'application/json',
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    });
+    if (!response.ok) throw await failure(response);
+    if (response.status === 204) return null;
+    const text = await response.text();
+    return text ? (JSON.parse(text) as T) : null;
+  }
+
+  /**
+   * The broadcast. `unlisted` + `enableEmbed`: only our player, which plays it
+   * behind the subscription check, ever has the id. Auto start/stop so the
+   * encoder alone drives it; no monitor stream, so «ابدأ» can go straight
+   * from `ready` to `live`. YouTube's API has no switch for the live chat —
+   * our player never shows YouTube's own chrome, so students never reach it.
+   */
+  async insertBroadcast(accessToken: string, draft: BroadcastDraft): Promise<RawBroadcast> {
+    const created = await this.send<RawBroadcast>(
+      'POST',
+      'liveBroadcasts',
+      { part: 'snippet,status,contentDetails' },
+      accessToken,
+      {
+        snippet: { title: draft.title, scheduledStartTime: draft.scheduledStartTime },
+        status: { privacyStatus: 'unlisted', selfDeclaredMadeForKids: false },
+        contentDetails: {
+          enableAutoStart: true,
+          enableAutoStop: true,
+          enableEmbed: true,
+          enableDvr: true,
+          recordFromStart: true,
+          latencyPreference: 'ultraLow',
+          monitorStream: { enableMonitorStream: false },
+        },
+      },
+    );
+    if (!created) throw new YoutubeApiError('youtube returned no broadcast', 502, null);
+    return created;
+  }
+
+  /** An RTMP ingest point with a variable resolution — the encoder decides. */
+  async insertStream(accessToken: string, title: string): Promise<RawStream> {
+    const created = await this.send<RawStream>(
+      'POST',
+      'liveStreams',
+      { part: 'snippet,cdn,contentDetails,status' },
+      accessToken,
+      {
+        snippet: { title },
+        cdn: { ingestionType: 'rtmp', resolution: 'variable', frameRate: 'variable' },
+        contentDetails: { isReusable: false },
+      },
+    );
+    if (!created) throw new YoutubeApiError('youtube returned no stream', 502, null);
+    return created;
+  }
+
+  async bindBroadcast(accessToken: string, broadcastId: string, streamId: string): Promise<void> {
+    await this.send('POST', 'liveBroadcasts/bind', { id: broadcastId, streamId, part: 'id,contentDetails' }, accessToken);
+  }
+
+  async transitionBroadcast(accessToken: string, broadcastId: string, to: 'live' | 'complete'): Promise<RawBroadcast | null> {
+    return this.send<RawBroadcast>(
+      'POST',
+      'liveBroadcasts/transition',
+      { broadcastStatus: to, id: broadcastId, part: 'status' },
+      accessToken,
+    );
+  }
+
+  async broadcasts(accessToken: string, ids: readonly string[]): Promise<RawBroadcast[]> {
+    if (ids.length === 0) return [];
+    const body = await this.get<{ items?: RawBroadcast[] }>('liveBroadcasts', { part: 'snippet,status,contentDetails', id: ids.join(',') }, accessToken);
+    return body.items ?? [];
+  }
+
+  async streams(accessToken: string, ids: readonly string[]): Promise<RawStream[]> {
+    if (ids.length === 0) return [];
+    const body = await this.get<{ items?: RawStream[] }>('liveStreams', { part: 'cdn,status', id: ids.join(',') }, accessToken);
+    return body.items ?? [];
+  }
+
+  /** The recording (or a broadcast that never aired) off the channel. 404 = already gone. */
+  async deleteVideo(accessToken: string, videoId: string): Promise<void> {
+    await this.send('DELETE', 'videos', { id: videoId }, accessToken);
+  }
+
+  async deleteBroadcast(accessToken: string, broadcastId: string): Promise<void> {
+    await this.send('DELETE', 'liveBroadcasts', { id: broadcastId }, accessToken);
+  }
+
+  async deleteStream(accessToken: string, streamId: string): Promise<void> {
+    await this.send('DELETE', 'liveStreams', { id: streamId }, accessToken);
   }
 }

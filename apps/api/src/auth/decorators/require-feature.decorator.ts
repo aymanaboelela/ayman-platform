@@ -22,5 +22,13 @@ export const FEATURE_KEY = 'requiredFeature';
  * `@RequireFeature('bokks')` يبقى خطأ كومبايل بدل راوت بيرد 404 للأبد ومحدش
  * فاهم ليه.
  */
-export const RequireFeature = (feature: FeatureKey): MethodDecorator & ClassDecorator =>
+export const RequireFeature = (feature: FeatureKey | readonly FeatureKey[]): MethodDecorator & ClassDecorator =>
   SetMetadata(FEATURE_KEY, feature);
+/*
+ * ### أكتر من فيتشر = «أي واحدة منهم»
+ *
+ * `@RequireFeature(['youtubeStudio', 'live'])` يعدّي لو أي واحدة مفتوحة. ده
+ * لراوت محتاجاه فيتشرين مختلفين: ربط قناة اليوتيوب بتاع الاستوديو هو نفسه
+ * اللي البث المباشر محتاجه، وستاك عنده البث من غير الاستوديو لازم يقدر يربط.
+ * على الميثود بيغطّي على اللي على الكلاس (`getAllAndOverride`).
+ */

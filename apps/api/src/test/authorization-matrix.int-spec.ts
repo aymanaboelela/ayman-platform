@@ -55,6 +55,7 @@ import { PdfsModule } from '../modules/pdfs/pdfs.module';
 import { DesignsModule } from '../modules/designs/designs.module';
 import { SocialPostsModule } from '../modules/social-posts/social-posts.module';
 import { YoutubeStudioModule } from '../modules/youtube-studio/youtube-studio.module';
+import { LiveModule } from '../modules/live/live.module';
 import { MontageModule } from '../modules/montage/montage.module';
 import { PracticeModule } from '../modules/practice/practice.module';
 import { AuditReadModule } from '../modules/admin/audit/audit-read.module';
@@ -437,6 +438,10 @@ describe('authorization matrix (every route Plan 5 does not already cover)', () 
         // already here. The watcher's cron is inert without `ScheduleModule`,
         // and no 401/403 row reaches Google.
         YoutubeStudioModule,
+        // «البث المباشر» — the channel from `YoutubeStudioModule`, the mirror
+        // from `VideoMirrorModule` (it brings Redis). Its sweeper is a cron,
+        // inert without `ScheduleModule`, and no 401/403 row reaches Google.
+        LiveModule,
         // «سؤال اليوم» / «ملاحظاتي» / «خطة المذاكرة» / «أوسمتي» / «ملخص الشهر» —
         // all five entitlements open here (no TENANT_KEY = Ayman's stack).
         EngagementModule,
@@ -2512,6 +2517,26 @@ describe('authorization matrix (every route Plan 5 does not already cover)', () 
     { label: 'youtube state: admin', method: 'get', path: () => '/api/admin/youtube', actor: 'admin', status: 200 },
     { label: 'youtube oauth callback: admin, forged state', method: 'get', path: () => '/api/admin/youtube/oauth/callback?code=x&state=forged', actor: 'admin', status: 303 },
     { label: 'youtube video detail: admin, malformed id', method: 'get', path: () => '/api/admin/youtube/videos/not-an-id', actor: 'admin', status: 404 },
+    // «البث المباشر» — `live` is open here (no TENANT_KEY). The admin half is
+    // the social family (`social:read` / `social:publish`); the students' half
+    // is any signed-in account, and WHICH broadcast it may watch is decided in
+    // the service by a live grant, never by the route.
+    { label: 'live state: anonymous', method: 'get', path: () => '/api/admin/live', actor: 'anonymous', status: 401 },
+    { label: 'live state: student', method: 'get', path: () => '/api/admin/live', actor: 'student', status: 403 },
+    { label: 'live create: anonymous', method: 'post', path: () => '/api/admin/live', actor: 'anonymous', status: 401 },
+    { label: 'live create: student', method: 'post', path: () => '/api/admin/live', actor: 'student', status: 403 },
+    { label: 'live one: anonymous', method: 'get', path: () => `/api/admin/live/${randomUUID()}`, actor: 'anonymous', status: 401 },
+    { label: 'live one: student', method: 'get', path: () => `/api/admin/live/${randomUUID()}`, actor: 'student', status: 403 },
+    { label: 'live transition: anonymous', method: 'post', path: () => `/api/admin/live/${randomUUID()}/transition`, actor: 'anonymous', status: 401 },
+    { label: 'live transition: student', method: 'post', path: () => `/api/admin/live/${randomUUID()}/transition`, actor: 'student', status: 403 },
+    { label: 'live delete: anonymous', method: 'delete', path: () => `/api/admin/live/${randomUUID()}`, actor: 'anonymous', status: 401 },
+    { label: 'live delete: student', method: 'delete', path: () => `/api/admin/live/${randomUUID()}`, actor: 'student', status: 403 },
+    { label: 'live state: admin', method: 'get', path: () => '/api/admin/live', actor: 'admin', status: 200 },
+    { label: 'live one: admin, unknown', method: 'get', path: () => `/api/admin/live/${randomUUID()}`, actor: 'admin', status: 404 },
+    { label: 'live now: anonymous', method: 'get', path: () => '/api/live/now', actor: 'anonymous', status: 401 },
+    { label: 'live now: student', method: 'get', path: () => '/api/live/now', actor: 'student', status: 200 },
+    { label: 'live watch: anonymous', method: 'get', path: () => `/api/live/${randomUUID()}`, actor: 'anonymous', status: 401 },
+    { label: 'live watch: student, unknown', method: 'get', path: () => `/api/live/${randomUUID()}`, actor: 'student', status: 404 },
     { label: 'designs folder detail: admin, unknown', method: 'get', path: () => `/api/designs/folders/${randomUUID()}`, actor: 'admin', status: 404 },
     { label: 'designs folder detail: admin, not a uuid', method: 'get', path: () => '/api/designs/folders/not-a-uuid', actor: 'admin', status: 404 },
     { label: 'designs download: admin, unknown', method: 'get', path: () => `/api/designs/assets/${randomUUID()}/download`, actor: 'admin', status: 404 },

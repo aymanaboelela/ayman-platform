@@ -29,10 +29,14 @@ import {
 import { CurrentUser, type AuthenticatedUser } from '../../auth/decorators/current-user.decorator';
 import { RequireFeature } from '../../auth/decorators/require-feature.decorator';
 import { RequirePermission } from '../../auth/decorators/require-permission.decorator';
+import { isFeatureEnabled } from '../../common/entitlements';
 import { loadEnv } from '../../config/env';
 import { YoutubeConnectionService } from './youtube-connection.service';
 import { YoutubeSuggestRequestDto, YoutubeVideoUpdateDto } from './youtube-studio.dto';
 import { YoutubeStudioService, type UploadFile } from './youtube-studio.service';
+
+/** Linking the channel serves both the studio and «البث المباشر». */
+const CONNECT_FEATURES = ['youtubeStudio', 'live'] as const;
 
 const UPLOAD = FileInterceptor('file', {
   storage: memoryStorage(),
@@ -86,12 +90,19 @@ export class YoutubeStudioController {
     return this.connection.state();
   }
 
+  /*
+   * The three connect routes open on `live` too: a stack with «البث المباشر»
+   * and no studio still has to link its channel. Everything else on this
+   * controller stays the studio's.
+   */
+  @RequireFeature(CONNECT_FEATURES)
   @RequirePermission('social:publish')
   @Post('oauth/start')
   start(@CurrentUser() user: AuthenticatedUser): Promise<YoutubeConnectStart> {
     return this.connection.start(user.id);
   }
 
+  @RequireFeature(CONNECT_FEATURES)
   @RequirePermission('social:publish')
   @Get('oauth/callback')
   async callback(
@@ -103,9 +114,13 @@ export class YoutubeStudioController {
   ): Promise<void> {
     const outcome = await this.connection.complete(user.id, { code, state, error });
     // `?yt=` is one of six fixed words; nothing from the query is echoed back.
-    response.redirect(303, `${this.appUrl}/admin/youtube?yt=${outcome}`);
+    // Back to the studio where there is one; a live-only stack has no studio
+    // page, so it lands on «البث المباشر», where the button was pressed.
+    const page = isFeatureEnabled('youtubeStudio') ? '/admin/youtube' : '/admin/live';
+    response.redirect(303, `${this.appUrl}${page}?yt=${outcome}`);
   }
 
+  @RequireFeature(CONNECT_FEATURES)
   @RequirePermission('social:publish')
   @Delete('connection')
   disconnect(): Promise<{ revoked: boolean }> {

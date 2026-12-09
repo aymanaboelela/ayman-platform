@@ -183,7 +183,9 @@ export type EmitInput =
   /** ADMIN — «نزل فيديو جديد». The video id only; the title is read from `youtube_videos`. */
   | { userId: string; kind: 'youtube_new_video'; videoId: string }
   /** ADMIN — one account opened `videos` distinct lectures today. Name is a snapshot. */
-  | { userId: string; kind: 'video_key_burst'; studentId: string; studentName: string; videos: number };
+  | { userId: string; kind: 'video_key_burst'; studentId: string; studentName: string; videos: number }
+  /** STUDENT — «لايف دلوقتي». Title is a snapshot; written in bulk by `LiveService`. */
+  | { userId: string; kind: 'live_started'; liveId: string; title: string };
 
 /** The kinds whose title is resolved from a lesson at read time. */
 const LESSON_KINDS = new Set([
@@ -1001,6 +1003,13 @@ function toEntry(
     const videoId = payloadString(row.payload, 'videoId');
     if (!videoId) return null;
     return { ...base, kind: 'youtube_new_video', videoId, title: youtubeTitles.get(videoId) ?? '' };
+  }
+
+  // «لايف دلوقتي» — everything it needs is in the payload.
+  if (row.kind === 'live_started') {
+    const liveId = payloadString(row.payload, 'liveId');
+    if (!liveId) return null;
+    return { ...base, kind: 'live_started', liveId, title: payloadString(row.payload, 'title') ?? '' };
   }
 
   if (row.kind === 'video_key_burst') {
