@@ -43,6 +43,143 @@ export const LiveCreateSchema = z
   .strict();
 export type LiveCreateInput = z.infer<typeof LiveCreateSchema>;
 
+/* ── Phase 2: everything YouTube lets a broadcast change ────────────────── */
+
+/** `embeddable` is NOT here on purpose: in-platform playback needs it, so it is always on. */
+export const LIVE_PRIVACIES = ['unlisted', 'public', 'private'] as const;
+export const LivePrivacySchema = z.enum(LIVE_PRIVACIES);
+export type LivePrivacy = z.infer<typeof LivePrivacySchema>;
+
+export const LIVE_LATENCIES = ['normal', 'low', 'ultraLow'] as const;
+export const LiveLatencySchema = z.enum(LIVE_LATENCIES);
+export type LiveLatency = z.infer<typeof LiveLatencySchema>;
+
+/** YouTube's «Education» category — every new broadcast starts in it. */
+export const LIVE_DEFAULT_CATEGORY = '27';
+
+/** The YouTube video categories a teacher can reasonably pick (id → Arabic label in copy). */
+export const LIVE_CATEGORIES = ['27', '28', '22', '24', '26', '25'] as const;
+
+/** One tag ≤ 60 characters, all tags together ≤ 500 — YouTube's own ceiling. */
+const TagsSchema = z
+  .array(z.string().trim().min(1).max(60))
+  .max(30)
+  .refine((tags) => tags.join(',').length <= 500, { message: 'tags too long' });
+
+export const LiveSettingsSchema = z
+  .object({
+    title: z.string().trim().min(3).max(100),
+    description: z.string().max(5000),
+    scheduledStartAt: z.iso.datetime().nullable(),
+    categoryId: z.string().regex(/^\d{1,3}$/),
+    tags: TagsSchema,
+    privacy: LivePrivacySchema,
+    enableDvr: z.boolean(),
+    latency: LiveLatencySchema,
+    autoStart: z.boolean(),
+    autoStop: z.boolean(),
+    deleteAfterHours: LiveDeleteAfterSchema.nullable(),
+    /** «بعد ما يخلص خليه…» — change the recording's privacy at the end; `null` = leave it. */
+    privacyAfterEnd: LivePrivacySchema.nullable(),
+    /** The platform chat under the stream. */
+    chatEnabled: z.boolean(),
+    /** Bring the YouTube live chat in (YouTube viewers' messages). Costs quota while live. */
+    youtubeChatIn: z.boolean(),
+    /** Send the teacher's chat replies to YouTube too. */
+    teacherToYoutube: z.boolean(),
+    /** Send students' comments to YouTube too — the expensive one, off by default. */
+    studentsToYoutube: z.boolean(),
+  })
+  .partial()
+  .strict();
+export type LiveSettingsInput = z.infer<typeof LiveSettingsSchema>;
+
+export const LiveSettingsViewSchema = z.object({
+  description: z.string(),
+  categoryId: z.string(),
+  tags: z.array(z.string()),
+  privacy: LivePrivacySchema,
+  enableDvr: z.boolean(),
+  latency: LiveLatencySchema,
+  autoStart: z.boolean(),
+  autoStop: z.boolean(),
+  privacyAfterEnd: LivePrivacySchema.nullable(),
+  chatEnabled: z.boolean(),
+  youtubeChatIn: z.boolean(),
+  teacherToYoutube: z.boolean(),
+  studentsToYoutube: z.boolean(),
+  thumbnailSetAt: z.iso.datetime().nullable(),
+});
+export type LiveSettingsView = z.infer<typeof LiveSettingsViewSchema>;
+
+/* ── Chat ─────────────────────────────────────────────────────────────── */
+
+export const LIVE_CHAT_MAX = 300;
+export const LIVE_CHAT_SOURCES = ['student', 'teacher', 'youtube'] as const;
+export const LiveChatSourceSchema = z.enum(LIVE_CHAT_SOURCES);
+
+/** What a student sees of one message — a short name, never an account id. */
+export const LiveChatMessageSchema = z.object({
+  id: z.uuid(),
+  source: LiveChatSourceSchema,
+  authorName: z.string(),
+  body: z.string(),
+  pinned: z.boolean(),
+  createdAt: z.iso.datetime(),
+  /** The viewer wrote it — so the page can mark it. */
+  mine: z.boolean(),
+});
+export type LiveChatMessage = z.infer<typeof LiveChatMessageSchema>;
+
+/** The teacher's view adds who it was, to mute them. */
+export const LiveChatAdminMessageSchema = LiveChatMessageSchema.extend({
+  userId: z.string().nullable(),
+  muted: z.boolean(),
+  sentToYoutube: z.boolean(),
+});
+export type LiveChatAdminMessage = z.infer<typeof LiveChatAdminMessageSchema>;
+
+export const LiveChatHistorySchema = z.object({
+  enabled: z.boolean(),
+  /** The viewer is muted for this broadcast. */
+  muted: z.boolean(),
+  messages: z.array(LiveChatMessageSchema),
+});
+export type LiveChatHistory = z.infer<typeof LiveChatHistorySchema>;
+
+export const LiveChatAdminHistorySchema = z.object({
+  enabled: z.boolean(),
+  messages: z.array(LiveChatAdminMessageSchema),
+  mutedUserIds: z.array(z.string()),
+  /** Units the live features spent from the YouTube project today, and the cap they stop at. */
+  quota: z.object({ spentToday: z.number().int(), dailyCap: z.number().int() }),
+});
+export type LiveChatAdminHistory = z.infer<typeof LiveChatAdminHistorySchema>;
+
+export const LiveChatPostSchema = z.object({ body: z.string().trim().min(1).max(LIVE_CHAT_MAX) }).strict();
+export type LiveChatPost = z.infer<typeof LiveChatPostSchema>;
+
+export const LiveTeacherChatPostSchema = z
+  .object({ body: z.string().trim().min(1).max(LIVE_CHAT_MAX), toYoutube: z.boolean().default(false) })
+  .strict();
+export type LiveTeacherChatPost = z.infer<typeof LiveTeacherChatPostSchema>;
+
+export const LiveChatMuteSchema = z.object({ userId: z.string().min(1).max(64) }).strict();
+
+/**
+ * One frame on the chat stream. A student's stream gets `message` without
+ * account ids; the teacher's stream gets the admin shape. `hello` is the
+ * state at connect, so a reconnect repairs the screen by itself.
+ */
+export type LiveChatFrame<M = LiveChatMessage> =
+  | { type: 'hello'; enabled: boolean; muted: boolean; messages: M[] }
+  | { type: 'message'; message: M }
+  | { type: 'delete'; id: string }
+  | { type: 'pin'; id: string; pinned: boolean }
+  | { type: 'clear' }
+  | { type: 'enabled'; enabled: boolean }
+  | { type: 'ping'; at: number };
+
 /** «ابدأ» / «اقفل البث». */
 export const LiveTransitionSchema = z.object({ to: z.enum(['live', 'ended']) }).strict();
 export type LiveTransitionInput = z.infer<typeof LiveTransitionSchema>;
@@ -74,6 +211,9 @@ export const LiveSessionAdminSchema = z.object({
   ingest: LiveIngestSchema.nullable(),
   lastError: z.string().nullable(),
   createdAt: z.iso.datetime(),
+  settings: LiveSettingsViewSchema,
+  /** The public watch link on YouTube — only while the broadcast is public. */
+  shareUrl: z.string().nullable(),
 });
 export type LiveSessionAdmin = z.infer<typeof LiveSessionAdminSchema>;
 

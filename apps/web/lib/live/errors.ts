@@ -11,6 +11,8 @@ const e = liveCopy.admin.errors;
  *   · `live_not_ready`        «ابدأ» before the encoder is pushing;
  *   · `youtube_not_connected` no channel, or the grant was revoked;
  *   · `youtube_quota`         the day's 10,000 units are gone;
+ *   · `live_locked_setting`   latency / auto-start after the broadcast began;
+ *   · `live_quota`            the live features' own daily share is spent;
  *   · `youtube`               Google's own sentence, shown as is.
  */
 export function liveErrorText(status: number | null, payload: unknown): string {
@@ -20,7 +22,21 @@ export function liveErrorText(status: number | null, payload: unknown): string {
   if (body.code === 'live_not_ready') return e.notReady;
   if (body.code === 'youtube_not_connected') return e.notConnected;
   if (body.code === 'youtube_quota') return e.quota;
+  if (body.code === 'live_locked_setting') return e.lockedSetting;
+  if (body.code === 'live_quota') return e.quotaChat;
   if (body.code === 'youtube' && message) return e.youtube(message);
   if (status === 429) return e.throttled;
   return e.generic;
+}
+
+const c = liveCopy.chat;
+
+/** What the student chat says when a POST was refused — `live-chat.service.ts` codes. */
+export function liveChatErrorText(status: number | null, payload: unknown): string {
+  const code = payload && typeof payload === 'object' ? (payload as { code?: unknown }).code : undefined;
+  if (code === 'live_chat_muted') return c.muted;
+  if (code === 'live_chat_off') return c.off;
+  if (code === 'live_chat_closed') return c.closed;
+  if (code === 'live_chat_slow' || status === 429) return c.slow;
+  return c.failed;
 }

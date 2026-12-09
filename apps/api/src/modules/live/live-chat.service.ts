@@ -1,0 +1,402 @@
+import { BadRequestException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type Redis from 'ioredis';
+import { liveCopy } from '@ayman/contracts/copy/live';
+import type {
+  LiveChatAdminHistory,
+  LiveChatAdminMessage,
+  LiveChatFrame,
+  LiveChatHistory,
+  LiveChatMessage,
+} from '@ayman/contracts/live';
+import { AuditService } from '../../audit/audit.service';
+import type { LiveChatMessage as ChatRow, LiveSession } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { REDIS } from '../../redis/redis.module';
+import { YoutubeApiClient, YoutubeApiError } from '../youtube-studio/youtube-api.client';
+import { YoutubeConnectionService } from '../youtube-studio/youtube-connection.service';
+import { LiveChatRealtime } from './live-chat-realtime';
+import { LiveQuota, UNITS } from './live-quota';
+import { LIVE_RESOURCE, LiveService } from './live.service';
+
+/** The last N messages a stream opens with. */
+const HISTORY = 100;
+/** One message per student per this many seconds, per broadcast. */
+export const STUDENT_COOLDOWN_S = 4;
+/**
+ * The floor under YouTube's `pollingIntervalMillis` (it often says 1–5 s).
+ * At 5 units a poll, 20 s is 15 units a minute — 900 an hour of a broadcast
+ * someone is watching with «شات يوتيوب» on. See the PR for the full budget.
+ */
+/** YouTube's answers that mean the chat is over for good — no more polling for it. */
+const CHAT_OVER = new Set(['liveChatEnded', 'liveChatNotFound', 'liveChatDisabled', 'forbidden']);
+/** «Never again» for a chat: longer than any broadcast, after which the row is `ended` anyway. */
+const CHAT_OVER_MS = 24 * 3_600_000;
+
+export const CHAT_POLL_FLOOR_MS = 20_000;
+/** A YouTube viewer the teacher mutes is banned from that chat for this long (≤ 24 h). */
+const YOUTUBE_MUTE_SECONDS = 4 * 3_600;
+/** Chat is open while the broadcast can still be watched live. */
+const OPEN: LiveSession['status'][] = ['scheduled', 'waiting', 'live'];
+
+type Viewer = { id: string; role: string; name: string };
+
+/** «أحمد محمد علي» → «أحمد م.» — enough to talk to, not a full name on a screen. */
+export function shortName(full: string): string {
+  const parts = full.trim().split(/\s+/u).filter(Boolean);
+  if (parts.length === 0) return liveCopy.chat.anonymous;
+  return parts.length === 1 ? parts[0]! : `${parts[0]} ${parts[1]!.charAt(0)}.`;
+}
+
+/**
+ * «شات البث» — the platform's own chat under a broadcast, and its bridge to
+ * the YouTube live chat.
+ *
+ * Every message is OUR row first (`live_chat_messages`), fanned out over
+ * Redis to every open stream, and only then — when the teacher's switches
+ * say so and today's quota allows — copied to YouTube. YouTube's chat comes
+ * in the other way, polled ONLY while the broadcast is live AND someone has
+ * its chat open, never faster than `CHAT_POLL_FLOOR_MS`.
+ *
+ * Things YouTube's API cannot do, so the platform does them on its own side:
+ * pinning a message, and switching the YouTube chat off (there is no field
+ * for either). Muting a YouTube viewer is a temporary `liveChatBans` ban —
+ * 200 units, so only on the teacher's explicit press.
+ */
+@Injectable()
+export class LiveChatService {
+  private readonly logger = new Logger(LiveChatService.name);
+  private readonly quota: LiveQuota;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly live: LiveService,
+    private readonly connection: YoutubeConnectionService,
+    private readonly google: YoutubeApiClient,
+    private readonly realtime: LiveChatRealtime,
+    @Inject(REDIS) private readonly redis: Redis,
+  ) {
+    this.quota = new LiveQuota(redis);
+  }
+
+  /* ── Reading ─────────────────────────────────────────────────────── */
+
+  async historyFor(viewer: Viewer, liveId: string): Promise<LiveChatHistory> {
+    const row = await this.live.findForChat(liveId);
+    await this.live.assertCanWatch(viewer, row);
+    const messages = await this.recent(liveId);
+    return {
+      enabled: row.chatEnabled,
+      muted: row.mutedUserIds.includes(viewer.id),
+      messages: messages.map((message) => toStudent(this.toAdmin(message, row), viewer.id)),
+    };
+  }
+
+  async adminHistory(liveId: string): Promise<LiveChatAdminHistory> {
+    const row = await this.live.findForChat(liveId);
+    const messages = await this.recent(liveId);
+    return {
+      enabled: row.chatEnabled,
+      messages: messages.map((message) => this.toAdmin(message, row)),
+      mutedUserIds: row.mutedUserIds,
+      quota: { spentToday: await this.quota.spent(), dailyCap: this.quota.dailyCap },
+    };
+  }
+
+  /** The stream's first frame — the same state `historyFor` gives, plus a mark that someone is watching. */
+  async hello(viewer: Viewer | null, liveId: string): Promise<LiveChatFrame<LiveChatMessage | LiveChatAdminMessage>> {
+    await this.realtime.markWatching(liveId);
+    if (viewer === null) {
+      const admin = await this.adminHistory(liveId);
+      return { type: 'hello', enabled: admin.enabled, muted: false, messages: admin.messages };
+    }
+    const history = await this.historyFor(viewer, liveId);
+    return { type: 'hello', enabled: history.enabled, muted: history.muted, messages: history.messages };
+  }
+
+  /* ── Writing ─────────────────────────────────────────────────────── */
+
+  async postAsStudent(viewer: Viewer, liveId: string, body: string): Promise<LiveChatMessage> {
+    const row = await this.live.findForChat(liveId);
+    await this.live.assertCanWatch(viewer, row);
+    if (!OPEN.includes(row.status)) throw new ForbiddenException({ message: 'the chat is closed', code: 'live_chat_closed' });
+    if (!row.chatEnabled) throw new ForbiddenException({ message: 'the chat is off', code: 'live_chat_off' });
+    if (row.mutedUserIds.includes(viewer.id)) throw new ForbiddenException({ message: 'muted', code: 'live_chat_muted' });
+
+    // One message per student per few seconds — a held-down Enter is not a conversation.
+    const fresh = await this.redis
+      .set(`live:chat:cd:${liveId}:${viewer.id}`, '1', 'EX', STUDENT_COOLDOWN_S, 'NX')
+      .catch(() => 'OK');
+    if (fresh !== 'OK') throw new HttpException({ statusCode: 429, message: 'slow down', code: 'live_chat_slow' }, 429);
+
+    const message = await this.prisma.liveChatMessage.create({
+      data: { liveId, source: 'student', userId: viewer.id, authorName: shortName(viewer.name), body: body.trim() },
+    });
+    const admin = this.toAdmin(message, row);
+    await this.realtime.publish(liveId, { type: 'message', message: admin });
+
+    if (row.studentsToYoutube) void this.toYoutube(row, message, `${message.authorName}: ${message.body}`);
+    return toStudent(admin, viewer.id);
+  }
+
+  async postAsTeacher(liveId: string, userId: string, body: string, toYoutube: boolean): Promise<LiveChatAdminMessage> {
+    const row = await this.live.findForChat(liveId);
+    if (row.status === 'deleted') throw new BadRequestException('this broadcast was deleted');
+    const message = await this.prisma.liveChatMessage.create({
+      data: { liveId, source: 'teacher', userId, authorName: liveCopy.chat.teacher, body: body.trim() },
+    });
+    let admin = this.toAdmin(message, row);
+    await this.realtime.publish(liveId, { type: 'message', message: admin });
+
+    if (toYoutube || row.teacherToYoutube) {
+      const sent = await this.toYoutube(row, message, message.body);
+      if (sent) admin = { ...admin, sentToYoutube: true };
+    }
+    return admin;
+  }
+
+  /** Pin one message; pinning another unpins the first. Platform only — YouTube has no pin API. */
+  async pin(liveId: string, messageId: string, pinned: boolean): Promise<void> {
+    const message = await this.message(liveId, messageId);
+    if (pinned) {
+      const previous = await this.prisma.liveChatMessage.findMany({ where: { liveId, pinned: true, id: { not: message.id } }, select: { id: true } });
+      await this.prisma.liveChatMessage.updateMany({ where: { liveId, pinned: true }, data: { pinned: false } });
+      for (const old of previous) await this.realtime.publish(liveId, { type: 'pin', id: old.id, pinned: false });
+    }
+    await this.prisma.liveChatMessage.update({ where: { id: message.id }, data: { pinned } });
+    await this.realtime.publish(liveId, { type: 'pin', id: message.id, pinned });
+    await this.moderationAudit(liveId, { action: pinned ? 'pin' : 'unpin', messageId });
+  }
+
+  /** Off the platform chat — and off YouTube's too when it came from there or was copied there (20 units). */
+  async remove(liveId: string, messageId: string): Promise<void> {
+    const message = await this.message(liveId, messageId);
+    await this.prisma.liveChatMessage.update({ where: { id: message.id }, data: { deletedAt: new Date(), pinned: false } });
+    await this.realtime.publish(liveId, { type: 'delete', id: message.id });
+
+    if (message.youtubeMessageId && (await this.quota.fits(UNITS.chatDelete))) {
+      try {
+        await this.connection.withAccess((token) => this.google.deleteChatMessage(token, message.youtubeMessageId!));
+        await this.quota.spend(UNITS.chatDelete);
+      } catch (error) {
+        if (!(error instanceof YoutubeApiError && error.status === 404)) {
+          this.logger.warn(`youtube chat delete failed: ${error instanceof Error ? error.message : 'unknown'}`);
+        }
+      }
+    }
+    await this.moderationAudit(liveId, { action: 'delete', messageId });
+  }
+
+  /**
+   * Mute whoever wrote this message, for this broadcast. A student: on the
+   * platform, free. A YouTube viewer: a temporary YouTube chat ban — 200
+   * units, refused past today's cap rather than spent anyway.
+   */
+  async muteAuthor(liveId: string, messageId: string): Promise<void> {
+    const row = await this.live.findForChat(liveId);
+    const message = await this.message(liveId, messageId);
+    if (message.source === 'student' && message.userId) {
+      if (!row.mutedUserIds.includes(message.userId)) {
+        await this.prisma.liveSession.update({ where: { id: liveId }, data: { mutedUserIds: [...row.mutedUserIds, message.userId] } });
+      }
+    } else if (message.source === 'youtube' && message.youtubeAuthorChannel && row.liveChatId) {
+      if (!(await this.quota.fits(UNITS.chatBan))) {
+        throw new HttpException({ statusCode: 429, message: 'daily live quota reached', code: 'live_quota' }, 429);
+      }
+      await this.connection.withAccess((token) =>
+        this.google.banFromChat(token, row.liveChatId!, message.youtubeAuthorChannel!, YOUTUBE_MUTE_SECONDS),
+      );
+      await this.quota.spend(UNITS.chatBan);
+    } else {
+      throw new BadRequestException('this message has no author to mute');
+    }
+    await this.moderationAudit(liveId, { action: 'mute', messageId, source: message.source });
+  }
+
+  async unmute(liveId: string, userId: string): Promise<void> {
+    const row = await this.live.findForChat(liveId);
+    await this.prisma.liveSession.update({
+      where: { id: liveId },
+      data: { mutedUserIds: row.mutedUserIds.filter((id) => id !== userId) },
+    });
+    await this.moderationAudit(liveId, { action: 'unmute', userId });
+  }
+
+  /** «مسح الشات» — every message of this broadcast, for good. */
+  async clear(liveId: string): Promise<{ deleted: number }> {
+    await this.live.findForChat(liveId);
+    const { count } = await this.prisma.liveChatMessage.deleteMany({ where: { liveId } });
+    await this.realtime.publish(liveId, { type: 'clear' });
+    await this.audit.record({ action: 'live:chat-clear', resourceType: LIVE_RESOURCE, resourceId: liveId, outcome: 'success', metadata: { deleted: count } });
+    return { deleted: count };
+  }
+
+  /** «تصدير» — every message, deleted ones marked, as CSV (UTF-8 with BOM, so Excel reads Arabic). */
+  async exportCsv(liveId: string): Promise<string> {
+    await this.live.findForChat(liveId);
+    const rows = await this.prisma.liveChatMessage.findMany({ where: { liveId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    const cell = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const lines = [
+      ['time', 'source', 'name', 'message', 'deleted'].join(','),
+      ...rows.map((row) =>
+        [row.createdAt.toISOString(), row.source, cell(row.authorName), cell(row.body), row.deletedAt ? 'yes' : ''].join(','),
+      ),
+    ];
+    return `\uFEFF${lines.join('\n')}\n`;
+  }
+
+  /* ── The YouTube bridge ──────────────────────────────────────────── */
+
+  /**
+   * One pass of the poller (`LiveChatBridge`, every few seconds). A broadcast
+   * is polled only when ALL hold: on air, «شات يوتيوب» on, the chat on, its
+   * chat id known, someone has the chat open now, its next-poll time has
+   * come, and 5 units still fit today. Answers how many polls it made.
+   */
+  async pollDue(now = new Date()): Promise<number> {
+    const rows = await this.prisma.liveSession.findMany({
+      where: {
+        status: 'live',
+        youtubeChatIn: true,
+        chatEnabled: true,
+        liveChatId: { not: null },
+        OR: [{ chatNextPollAt: null }, { chatNextPollAt: { lte: now } }],
+      },
+      take: 10,
+    });
+    let polled = 0;
+    for (const row of rows) {
+      if (!(await this.realtime.isWatched(row.id))) continue;
+      if (!(await this.quota.fits(UNITS.chatList))) break;
+      try {
+        await this.pollOne(row, now);
+        polled += 1;
+      } catch (error) {
+        this.logger.warn(`youtube chat poll for ${row.id}: ${error instanceof Error ? error.message : 'unknown'}`);
+        // A chat YouTube has closed is never asked again; the project's own
+        // quota gone = an hour; anything else = a minute, never a hammer.
+        const reason = error instanceof YoutubeApiError ? error.reason : null;
+        const backOff = reason && CHAT_OVER.has(reason) ? CHAT_OVER_MS : error instanceof YoutubeApiError && error.quotaExceeded ? 3_600_000 : 60_000;
+        await this.prisma.liveSession.update({ where: { id: row.id }, data: { chatNextPollAt: new Date(now.getTime() + backOff) } });
+      }
+    }
+    return polled;
+  }
+
+  private async pollOne(row: LiveSession, now: Date): Promise<void> {
+    const page = await this.connection.withAccess((token) => this.google.chatMessages(token, row.liveChatId!, row.chatPageToken));
+    await this.quota.spend(UNITS.chatList);
+
+    const incoming = (page.items ?? []).filter(
+      (item) => item.snippet?.type === 'textMessageEvent' && (item.snippet.textMessageDetails?.messageText ?? item.snippet.displayMessage),
+    );
+    if (incoming.length > 0) {
+      // Ours copied there come back here too: the unique YouTube id drops them.
+      const known = new Set(
+        (
+          await this.prisma.liveChatMessage.findMany({
+            where: { youtubeMessageId: { in: incoming.map((item) => item.id) } },
+            select: { youtubeMessageId: true },
+          })
+        ).map((item) => item.youtubeMessageId),
+      );
+      for (const item of incoming) {
+        if (known.has(item.id)) continue;
+        const text = (item.snippet?.textMessageDetails?.messageText ?? item.snippet?.displayMessage ?? '').slice(0, 300);
+        const created = await this.prisma.liveChatMessage
+          .create({
+            data: {
+              liveId: row.id,
+              source: 'youtube',
+              userId: null,
+              authorName: shortName(item.authorDetails?.displayName ?? ''),
+              body: text,
+              youtubeMessageId: item.id,
+              youtubeAuthorChannel: item.authorDetails?.channelId ?? null,
+              createdAt: item.snippet?.publishedAt ? new Date(item.snippet.publishedAt) : now,
+            },
+          })
+          .catch(() => null); // a race with another process on the unique id
+        if (created) await this.realtime.publish(row.id, { type: 'message', message: this.toAdmin(created, row) });
+      }
+    }
+
+    // `offlineAt` = YouTube closed this chat (the broadcast ended): stop asking.
+    const wait = page.offlineAt ? CHAT_OVER_MS : Math.max(page.pollingIntervalMillis ?? 0, CHAT_POLL_FLOOR_MS);
+    await this.prisma.liveSession.update({
+      where: { id: row.id },
+      data: { chatPageToken: page.nextPageToken ?? row.chatPageToken, chatNextPollAt: new Date(now.getTime() + wait) },
+    });
+  }
+
+  /** Copy one of our messages to the YouTube chat, if it is live and 20 units fit. */
+  private async toYoutube(row: LiveSession, message: ChatRow, text: string): Promise<boolean> {
+    if (row.status !== 'live' || !row.liveChatId) return false;
+    if (!(await this.quota.fits(UNITS.chatInsert))) return false;
+    try {
+      const posted = await this.connection.withAccess((token) => this.google.insertChatMessage(token, row.liveChatId!, text.slice(0, 200)));
+      await this.quota.spend(UNITS.chatInsert);
+      if (posted?.id) await this.prisma.liveChatMessage.update({ where: { id: message.id }, data: { youtubeMessageId: posted.id } });
+      return true;
+    } catch (error) {
+      this.logger.warn(`youtube chat insert failed: ${error instanceof Error ? error.message : 'unknown'}`);
+      return false;
+    }
+  }
+
+  /* ── Internals ───────────────────────────────────────────────────── */
+
+  private async recent(liveId: string): Promise<ChatRow[]> {
+    const rows = await this.prisma.liveChatMessage.findMany({
+      where: { liveId, deletedAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: HISTORY,
+    });
+    return rows.reverse();
+  }
+
+  private async message(liveId: string, messageId: string): Promise<ChatRow> {
+    const message = await this.prisma.liveChatMessage.findUnique({ where: { id: messageId } });
+    if (!message || message.liveId !== liveId || message.deletedAt) throw new NotFoundException();
+    return message;
+  }
+
+  private toAdmin(message: ChatRow, row: Pick<LiveSession, 'mutedUserIds'>): LiveChatAdminMessage {
+    return {
+      id: message.id,
+      source: message.source as LiveChatAdminMessage['source'],
+      authorName: message.authorName,
+      body: message.body,
+      pinned: message.pinned,
+      createdAt: message.createdAt.toISOString(),
+      mine: false,
+      userId: message.userId,
+      muted: message.userId !== null && row.mutedUserIds.includes(message.userId),
+      sentToYoutube: message.source !== 'youtube' && message.youtubeMessageId !== null,
+    };
+  }
+
+  private async moderationAudit(liveId: string, metadata: Record<string, unknown>): Promise<void> {
+    await this.audit.record({ action: 'live:chat-moderate', resourceType: LIVE_RESOURCE, resourceId: liveId, outcome: 'success', metadata });
+  }
+}
+
+/** The admin shape → what a student may see: no account ids, `mine` for their own. */
+export function toStudent(message: LiveChatAdminMessage, viewerId: string): LiveChatMessage {
+  return {
+    id: message.id,
+    source: message.source,
+    authorName: message.authorName,
+    body: message.body,
+    pinned: message.pinned,
+    createdAt: message.createdAt,
+    mine: message.userId !== null && message.userId === viewerId,
+  };
+}
+
+/** One published frame (admin shape) → the frame a student's stream sends. */
+export function frameForStudent(frame: LiveChatFrame<LiveChatAdminMessage>, viewerId: string): LiveChatFrame<LiveChatMessage> {
+  if (frame.type === 'message') return { type: 'message', message: toStudent(frame.message, viewerId) };
+  if (frame.type === 'hello') return { ...frame, messages: frame.messages.map((message) => toStudent(message, viewerId)) };
+  return frame;
+}

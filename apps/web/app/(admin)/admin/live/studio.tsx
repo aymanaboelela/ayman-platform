@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
-import { Check, Copy, Eye, PlugZap, Radio, RefreshCw, Square, Trash2, Video } from 'lucide-react';
+import { Check, Copy, Eye, MessageSquare, PlugZap, Radio, RefreshCw, Settings2, Square, Trash2, Video } from 'lucide-react';
 import { liveCopy } from '@ayman/contracts/copy/live';
 import {
   LIVE_DELETE_AFTER_HOURS,
@@ -16,6 +16,8 @@ import {
   startConnectAction,
   transitionLiveAction,
 } from './actions';
+import { ChatPanel } from './chat-panel';
+import { SettingsPanel } from './settings-panel';
 
 const a = liveCopy.admin;
 
@@ -408,6 +410,26 @@ function SessionCard({
             ))}
           </ol>
         </div>
+      ) : null}
+
+      {session.status !== 'deleted' ? (
+        <details className="live-panel" open={session.status === 'live'}>
+          <summary className="live-panel__summary">
+            <MessageSquare className="size-4" aria-hidden="true" />
+            {a.chat.title}
+          </summary>
+          <ChatPanel session={session} canPublish={canPublish} />
+        </details>
+      ) : null}
+
+      {canPublish && session.status !== 'deleted' ? (
+        <details className="live-panel">
+          <summary className="live-panel__summary">
+            <Settings2 className="size-4" aria-hidden="true" />
+            {a.settings.title}
+          </summary>
+          <SettingsPanel key={`${session.id}:${session.status}`} session={session} onChange={onChange} />
+        </details>
       ) : null}
 
       {error ? <p className="live-note live-note--err" role="alert">{error}</p> : null}

@@ -89,6 +89,24 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
           mirrorHeight: null,
           backupIngestUrl: null,
           createdAt: new Date(),
+          description: '',
+          privacy: 'unlisted',
+          categoryId: '27',
+          tags: [],
+          enableDvr: true,
+          latency: 'ultraLow',
+          autoStart: true,
+          autoStop: true,
+          privacyAfterEnd: null,
+          thumbnailSetAt: null,
+          chatEnabled: true,
+          youtubeChatIn: false,
+          teacherToYoutube: false,
+          studentsToYoutube: false,
+          liveChatId: null,
+          chatPageToken: null,
+          chatNextPollAt: null,
+          mutedUserIds: [],
           ...data,
         };
         sessions.set(row.id, row);
@@ -147,7 +165,15 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
     get: jest.fn(async (key: string) => store.get(key) ?? null),
     set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
     del: jest.fn(async (key: string) => void store.delete(key)),
+    incrby: jest.fn(async (key: string, by: number) => {
+      const next = Number(store.get(key) ?? 0) + by;
+      store.set(key, String(next));
+      return next;
+    }),
+    expire: jest.fn(async () => 1),
   };
+  const signature = { detect: jest.fn(async () => ({ mime: 'image/png', ext: 'png' })) };
+  const realtime = { publish: jest.fn(async () => undefined) };
 
   const service = new LiveService(
     prisma as unknown as PrismaService,
@@ -158,8 +184,10 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
     new YoutubeApiClient(fetchFn),
     mirror as unknown as VideoMirrorService,
     redis as unknown as never,
+    signature as unknown as never,
+    realtime as unknown as never,
   );
-  return { service, prisma, sessions, calls, audit, announce, storage, notifications, entitlement, redis };
+  return { service, prisma, sessions, calls, audit, announce, storage, notifications, entitlement, redis, realtime, store };
 }
 
 /** The three calls `create` makes, answered the way YouTube does. */
@@ -175,6 +203,8 @@ const CREATE_ROUTES: [RegExp, Handler][] = [
     }),
   ],
   [/^POST \/youtube\/v3\/liveBroadcasts\/bind$/, () => ({ json: { id: 'bcast111111' } })],
+  [/^GET \/youtube\/v3\/videos$/, (call) => (call.url.searchParams.get('part') === 'snippet' ? { json: { items: [{ id: 'bcast111111', snippet: { title: 't', categoryId: '22', defaultLanguage: 'ar' } }] } } : undefined)],
+  [/^PUT \/youtube\/v3\/videos$/, () => ({ json: { id: 'bcast111111' } })],
 ];
 
 const createInput = (over: Record<string, unknown> = {}) => ({
@@ -480,5 +510,89 @@ describe('LiveService — review fixes', () => {
     const k = kit();
     expect((await k.service.nowFor(STUDENT)).items).toEqual([]);
     expect(k.entitlement.resolveCourseAccess).not.toHaveBeenCalled();
+  });
+});
+
+describe('LiveService — settings (phase 2)', () => {
+  const UPDATE_ROUTES: [RegExp, Handler][] = [
+    ...CREATE_ROUTES,
+    [/^PUT \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { id: 'bcast111111' } })],
+    [/^POST \/upload\/youtube\/v3\/thumbnails\/set$/, () => ({ json: {} })],
+  ];
+
+  it('files a new broadcast under «Education», keeping the video’s other snippet fields', async () => {
+    const k = kit({ routes: CREATE_ROUTES });
+    await k.service.create(createInput(), 'admin-1');
+    const put = k.calls.find((call) => call.method === 'PUT' && call.url.pathname === '/youtube/v3/videos')!;
+    expect(put.url.searchParams.get('part')).toBe('snippet');
+    expect(put.body).toMatchObject({ snippet: { categoryId: '27', defaultLanguage: 'ar' } });
+    expect(put.body).not.toHaveProperty('status');
+  });
+
+  it('sends privacy and DVR in ONE broadcast update, always with embed on, and never touches the video status', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    const updated = await k.service.updateSettings(created.id, { privacy: 'public', enableDvr: false });
+
+    const sent = k.calls.slice(before).filter((call) => call.method === 'PUT');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url.pathname).toBe('/youtube/v3/liveBroadcasts');
+    expect(sent[0]!.body).toMatchObject({
+      status: { privacyStatus: 'public' },
+      contentDetails: { enableDvr: false, enableEmbed: true, monitorStream: { enableMonitorStream: false } },
+    });
+    expect(updated.settings.privacy).toBe('public');
+    expect(updated.shareUrl).toBe('https://youtu.be/bcast111111');
+  });
+
+  it('refuses latency once the broadcast is on air, before calling YouTube', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, status: 'live' });
+    const before = k.calls.length;
+    const error = await k.service.updateSettings(created.id, { latency: 'normal' }).catch((caught: unknown) => caught);
+    expect((error as HttpException).getResponse()).toMatchObject({ code: 'live_locked_setting' });
+    expect(k.calls.length).toBe(before);
+  });
+
+  it('writes tags through the video snippet, read-modify-write', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    await k.service.updateSettings(created.id, { tags: ['بايثون', 'مراجعة'], categoryId: '28' });
+    const put = k.calls.slice(before).find((call) => call.method === 'PUT' && call.url.pathname === '/youtube/v3/videos')!;
+    expect(put.body).toMatchObject({ snippet: { tags: ['بايثون', 'مراجعة'], categoryId: '28', defaultLanguage: 'ar' } });
+  });
+
+  it('platform-only switches cost no YouTube call, and the chat switch reaches open streams', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    await k.service.updateSettings(created.id, { chatEnabled: false, youtubeChatIn: true, deleteAfterHours: 8 });
+    expect(k.calls.length).toBe(before);
+    expect(k.realtime.publish).toHaveBeenCalledWith(created.id, { type: 'enabled', enabled: false });
+  });
+
+  it('switches the recording’s privacy at the end when asked', async () => {
+    const k = kit({
+      routes: [
+        ...UPDATE_ROUTES,
+        [/^GET \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { items: [{ id: 'bcast111111', status: { lifeCycleStatus: 'complete' } }] } })],
+        [/^GET \/youtube\/v3\/liveStreams$/, () => ({ json: { items: [] } })],
+        [/^DELETE \/youtube\/v3\/liveStreams$/, () => ({ status: 204 })],
+      ],
+    });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, privacyAfterEnd: 'private' });
+    await k.service.refreshDue([...k.sessions.values()] as never, 0);
+    expect(k.sessions.get(created.id)!.privacy).toBe('private');
+  });
+
+  it('sets a thumbnail from the bytes, not the name', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const updated = await k.service.setThumbnail(created.id, { buffer: Buffer.from('x'), size: 1 });
+    expect(updated.settings.thumbnailSetAt).not.toBeNull();
   });
 });

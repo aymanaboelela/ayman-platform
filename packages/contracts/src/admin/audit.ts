@@ -630,6 +630,12 @@ export const AUDIT_ACTIONS = [
   'live:create',
   'live:transition',
   'live:delete',
+  /** Phase 2: a broadcast's settings or thumbnail changed on YouTube. */
+  'live:update',
+  'live:thumbnail',
+  /** The teacher deleted/pinned a chat message, muted someone, or cleared the chat. */
+  'live:chat-moderate',
+  'live:chat-clear',
   /*
    * «المونتاج». Audited for the studio's reason — the editor's account belongs
    * to someone outside the team. `montage:publish` is the one that reaches

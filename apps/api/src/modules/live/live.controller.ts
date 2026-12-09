@@ -10,8 +10,9 @@ import { LiveCreateDto, LiveTransitionDto } from './live.dto';
 import { LiveService } from './live.service';
 
 /**
- * Creating a broadcast spends ~150 YouTube quota units (insert + insert +
- * bind). A teacher trying again is a few a minute; more is a stuck finger.
+ * Creating a broadcast spends ~54 YouTube quota units (insert, insert, bind
+ * at 1 each, and 51 to file it under «Education»). A teacher trying again is
+ * a few a minute; more is a stuck finger.
  */
 const CREATE_THROTTLE = {
   short: { limit: 1, ttl: seconds(5) },

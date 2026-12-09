@@ -8,10 +8,15 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
+import { MAX_YOUTUBE_THUMBNAIL_BYTES } from '@ayman/contracts/youtube/studio';
 import {
+  LIVE_DEFAULT_CATEGORY,
   liveDeleteAt,
   type LiveAdminState,
+  type LivePrivacy,
+  type LiveSettingsInput,
   type LiveCreateInput,
   type LiveMirrorState,
   type LiveNow,
@@ -28,6 +33,7 @@ import type { LiveSession } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REDIS } from '../../redis/redis.module';
 import { EntitlementService } from '../entitlement/entitlement.service';
+import { FileSignatureService } from '../media/file-signature.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { openToken, sealToken, tokenKey } from '../social-posts/token-cipher';
 import { VideoMirrorService } from '../video-mirror/video-mirror.service';
@@ -39,15 +45,27 @@ import {
   type RawVideo,
 } from '../youtube-studio/youtube-api.client';
 import { YoutubeConnectionService, YoutubeNotConnectedException } from '../youtube-studio/youtube-connection.service';
+import { LiveChatRealtime } from './live-chat-realtime';
+import { LiveQuota, UNITS } from './live-quota';
+
+/** A thumbnail file as multer hands it over. */
+export interface LiveUploadFile {
+  buffer: Buffer;
+  size: number;
+}
+
+const THUMBNAIL_MIME = new Set(['image/jpeg', 'image/png']);
+/** Settings YouTube refuses to change once testing or live has started. */
+const LOCKED_ONCE_LIVE = ['latency', 'autoStart'] as const;
 
 export const LIVE_RESOURCE = 'live_sessions';
 
 /**
  * How stale a broadcast's YouTube state may be before someone asks again.
  *
- * Every look is ~3 quota units (broadcasts + streams + videos, each batched
- * over every active broadcast), out of 10,000 a day shared with every other
- * YouTube feature on the stack. The admin screen asks at most every 30 s
+ * Every look is 3 quota units (broadcasts + streams + videos, 1 each,
+ * batched over every active broadcast), out of 10,000 a day shared with every
+ * other YouTube feature on the stack — see `live-quota.ts`. The admin screen asks at most every 30 s
  * while it is open; the background sweep every 60 s, so students and the
  * audience notification do not depend on someone keeping the screen open.
  */
@@ -163,7 +181,13 @@ export class LiveService {
     private readonly google: YoutubeApiClient,
     private readonly mirror: VideoMirrorService,
     @Inject(REDIS) private readonly redis: Redis,
-  ) {}
+    private readonly signature: FileSignatureService,
+    private readonly chat: LiveChatRealtime,
+  ) {
+    this.quota = new LiveQuota(redis);
+  }
+
+  private readonly quota: LiveQuota;
 
   /* ── Admin ─────────────────────────────────────────────────────────── */
 
@@ -255,6 +279,7 @@ export class LiveService {
         streamKeyCiphertext: sealToken(ingest.streamName, this.keyBox),
         status: statusFromLifecycle('ready', scheduledStartAt, now) ?? 'waiting',
         youtubeLifecycle: created.broadcast.status?.lifeCycleStatus ?? null,
+        liveChatId: created.broadcast.snippet?.liveChatId ?? null,
         scheduledStartAt,
         deleteAfterHours: input.deleteAfterHours,
         createdBy: userId,
@@ -263,6 +288,11 @@ export class LiveService {
     });
 
     await this.bustNow();
+    // YouTube files a new broadcast under the channel's default category;
+    // ours start in «Education» (51 units — once per broadcast, best effort).
+    await this.writeVideoSnippet(row.broadcastId, { title, categoryId: LIVE_DEFAULT_CATEGORY }).catch((error) =>
+      this.logger.warn(`live ${row.id}: category not set: ${error instanceof Error ? error.message : 'unknown'}`),
+    );
     await this.audit.record({
       action: 'live:create',
       resourceType: LIVE_RESOURCE,
@@ -320,6 +350,191 @@ export class LiveService {
     const row = await this.find(id);
     if (row.status === 'live') throw new BadRequestException('end the broadcast before deleting it');
     await this.removeArtifacts(row, 'admin');
+  }
+
+  /* ── Phase 2: every setting YouTube lets a broadcast change ───────────── */
+
+  /**
+   * One «حفظ» from the settings panel. The broadcast fields go to YouTube in
+   * ONE `liveBroadcasts.update` (1 unit); category/tags (and title or
+   * description, which the video carries too) in a read-modify-write of the
+   * video's snippet (51 units) only when one of those changed. The platform
+   * fields (chat switches, the recording's fate) are ours alone.
+   *
+   * `embeddable` is never sent as anything but `true`, and `videos.update` is
+   * never asked to write `status` — omitting `status.embeddable` there resets
+   * it to false, which would break playback inside the platform.
+   */
+  async updateSettings(id: string, input: LiveSettingsInput): Promise<LiveSessionAdmin> {
+    const row = await this.find(id);
+    if (row.status === 'deleted') throw new BadRequestException('this broadcast was deleted');
+    const changed = <K extends keyof LiveSettingsInput>(key: K, current: unknown): boolean =>
+      input[key] !== undefined && JSON.stringify(input[key]) !== JSON.stringify(current);
+
+    const preLive = row.status === 'scheduled' || row.status === 'waiting';
+    const current = { latency: row.latency, autoStart: row.autoStart };
+    for (const key of LOCKED_ONCE_LIVE) {
+      if (!preLive && changed(key, current[key])) {
+        throw new HttpException({ statusCode: 409, message: `${key} cannot change once live`, code: 'live_locked_setting' }, 409);
+      }
+    }
+
+    const title = input.title?.trim() ?? row.title;
+    const description = input.description ?? row.description;
+    const scheduled =
+      input.scheduledStartAt !== undefined
+        ? input.scheduledStartAt === null
+          ? null
+          : new Date(input.scheduledStartAt)
+        : row.scheduledStartAt;
+
+    const snippetChanged = changed('title', row.title) || changed('description', row.description) || (preLive && changed('scheduledStartAt', row.scheduledStartAt?.toISOString() ?? null));
+    const statusChanged = changed('privacy', row.privacy);
+    const contentChanged =
+      changed('enableDvr', row.enableDvr) || changed('autoStop', row.autoStop) || changed('latency', row.latency) || changed('autoStart', row.autoStart);
+
+    if (snippetChanged || statusChanged || contentChanged) {
+      await this.call((token) =>
+        this.google.updateBroadcast(token, {
+          id: row.broadcastId,
+          ...(snippetChanged || statusChanged || contentChanged
+            ? {
+                snippet: {
+                  title,
+                  description,
+                  // Always required on update; a broadcast already on air keeps its own.
+                  scheduledStartTime: (preLive ? (scheduled ?? new Date()) : (row.scheduledStartAt ?? row.startedAt ?? row.createdAt)).toISOString(),
+                },
+              }
+            : {}),
+          ...(statusChanged ? { status: { privacyStatus: input.privacy! } } : {}),
+          ...(contentChanged
+            ? {
+                contentDetails: {
+                  enableDvr: input.enableDvr ?? row.enableDvr,
+                  enableAutoStop: input.autoStop ?? row.autoStop,
+                  enableEmbed: true as const,
+                  monitorStream: { enableMonitorStream: false as const },
+                  ...(preLive ? { enableAutoStart: input.autoStart ?? row.autoStart, latencyPreference: input.latency ?? row.latency } : {}),
+                },
+              }
+            : {}),
+        }),
+      );
+      await this.quota.spend(UNITS.broadcastUpdate);
+    }
+
+    if (changed('categoryId', row.categoryId) || changed('tags', row.tags) || changed('title', row.title) || changed('description', row.description)) {
+      await this.writeVideoSnippet(row.broadcastId, {
+        title,
+        description,
+        categoryId: input.categoryId ?? row.categoryId,
+        tags: input.tags ?? row.tags,
+      });
+    }
+
+    const deleteAfterHours = input.deleteAfterHours !== undefined ? input.deleteAfterHours : row.deleteAfterHours;
+    const updated = await this.prisma.liveSession.update({
+      where: { id: row.id },
+      data: {
+        title,
+        description,
+        scheduledStartAt: preLive ? scheduled : row.scheduledStartAt,
+        ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.privacy !== undefined ? { privacy: input.privacy } : {}),
+        ...(input.enableDvr !== undefined ? { enableDvr: input.enableDvr } : {}),
+        ...(input.latency !== undefined ? { latency: input.latency } : {}),
+        ...(input.autoStart !== undefined ? { autoStart: input.autoStart } : {}),
+        ...(input.autoStop !== undefined ? { autoStop: input.autoStop } : {}),
+        ...(input.privacyAfterEnd !== undefined ? { privacyAfterEnd: input.privacyAfterEnd } : {}),
+        ...(input.chatEnabled !== undefined ? { chatEnabled: input.chatEnabled } : {}),
+        ...(input.youtubeChatIn !== undefined ? { youtubeChatIn: input.youtubeChatIn } : {}),
+        ...(input.teacherToYoutube !== undefined ? { teacherToYoutube: input.teacherToYoutube } : {}),
+        ...(input.studentsToYoutube !== undefined ? { studentsToYoutube: input.studentsToYoutube } : {}),
+        deleteAfterHours,
+        // A recording already over gets its deletion re-dated from its end.
+        ...(row.status === 'ended' && row.endedAt ? { scheduledDeleteAt: liveDeleteAt(row.endedAt, deleteAfterHours) } : {}),
+      },
+    });
+
+    if (input.chatEnabled !== undefined && input.chatEnabled !== row.chatEnabled) {
+      await this.chat.publish(row.id, { type: 'enabled', enabled: input.chatEnabled });
+    }
+    if (updated.status !== row.status || title !== row.title) await this.bustNow();
+
+    await this.audit.record({
+      action: 'live:update',
+      resourceType: LIVE_RESOURCE,
+      resourceId: row.id,
+      outcome: 'success',
+      metadata: { broadcastId: row.broadcastId, fields: Object.keys(input) },
+    });
+    const [admin] = await this.toAdmin([updated], true);
+    return admin!;
+  }
+
+  /** `thumbnails.set` (50 units). JPEG/PNG ≤ 2 MB, checked by the bytes, not the name. */
+  async setThumbnail(id: string, file: LiveUploadFile): Promise<LiveSessionAdmin> {
+    const row = await this.find(id);
+    if (row.status === 'deleted') throw new BadRequestException('this broadcast was deleted');
+    if (file.size > MAX_YOUTUBE_THUMBNAIL_BYTES) throw new PayloadTooLargeException('thumbnail too large');
+    const detected = await this.signature.detect(file.buffer);
+    if (!detected || !THUMBNAIL_MIME.has(detected.mime)) {
+      throw new BadRequestException('file contents are not an allowed image type');
+    }
+    await this.call((token) => this.google.setThumbnail(token, row.broadcastId, file.buffer, detected.mime));
+    await this.quota.spend(UNITS.thumbnail);
+    const updated = await this.prisma.liveSession.update({ where: { id: row.id }, data: { thumbnailSetAt: new Date() } });
+    await this.audit.record({
+      action: 'live:thumbnail',
+      resourceType: LIVE_RESOURCE,
+      resourceId: row.id,
+      outcome: 'success',
+      metadata: { broadcastId: row.broadcastId, mime: detected.mime, bytes: file.size },
+    });
+    const [admin] = await this.toAdmin([updated], true);
+    return admin!;
+  }
+
+  /**
+   * The chat's door: the same verdict `watch` reaches (staff, or a live
+   * grant on one of the broadcast's courses) — reused, not re-decided.
+   */
+  async assertCanWatch(user: { id: string; role: string }, row: LiveSession): Promise<void> {
+    if (roleHasPermission(user.role, 'social:read')) return;
+    const allowed = await this.accessibleCourses(user.id, row.courseIds);
+    if (!row.courseIds.some((courseId) => allowed.has(courseId))) {
+      throw new ForbiddenException({ message: 'this broadcast is for subscribers', code: 'live_not_allowed' });
+    }
+  }
+
+  async findForChat(id: string): Promise<LiveSession> {
+    return this.find(id);
+  }
+
+  /**
+   * The video's snippet, read-modify-write: `videos.update` REPLACES the part,
+   * so tags/description/languages left out would be wiped. Never `status`.
+   */
+  private async writeVideoSnippet(
+    videoId: string,
+    change: { title: string; description?: string; categoryId?: string; tags?: string[] },
+  ): Promise<void> {
+    await this.call(async (token) => {
+      const [video] = await this.google.videos(token, [videoId], 'snippet');
+      const current = video?.snippet ?? {};
+      const tags = change.tags ?? current.tags;
+      await this.google.updateSnippet(token, videoId, {
+        title: change.title,
+        description: change.description ?? current.description ?? '',
+        categoryId: change.categoryId ?? current.categoryId ?? LIVE_DEFAULT_CATEGORY,
+        ...(tags !== undefined ? { tags } : {}),
+        ...(current.defaultLanguage ? { defaultLanguage: current.defaultLanguage } : {}),
+        ...(current.defaultAudioLanguage ? { defaultAudioLanguage: current.defaultAudioLanguage } : {}),
+      });
+    });
+    await this.quota.spend(UNITS.videoUpdate);
   }
 
   /* ── Students ──────────────────────────────────────────────────────── */
@@ -468,6 +683,7 @@ export class LiveService {
     const out = new Map<string, LiveSession>();
     if (due.length === 0) return out;
 
+    await this.quota.spend(UNITS.statusLook);
     const looks = await this.call(async (token) => {
       const [broadcasts, streams, videos] = await Promise.all([
         this.google.broadcasts(token, due.map((row) => row.broadcastId)),
@@ -565,6 +781,7 @@ export class LiveService {
     const next = statusFromLifecycle(lifecycle, row.scheduledStartAt, now) ?? row.status;
     const data: Partial<LiveSession> = {
       youtubeLifecycle: lifecycle ?? row.youtubeLifecycle,
+      liveChatId: look.broadcast.snippet?.liveChatId ?? row.liveChatId,
       signal: look.stream?.status?.healthStatus?.status ?? null,
       checkedAt: now,
       status: next,
@@ -587,6 +804,17 @@ export class LiveService {
       data.signal = null;
       // The recording goes to the R2 copy — see `VideoMirrorService.step`.
       data.mirrorStatus = this.mirror.enabled ? 'pending' : 'disabled';
+      // «بعد ما يخلص خليه…» — one status update (1 unit), best effort.
+      if (row.privacyAfterEnd && row.privacyAfterEnd !== row.privacy) {
+        const to = row.privacyAfterEnd;
+        try {
+          await this.call((token) => this.google.updateBroadcast(token, { id: row.broadcastId, status: { privacyStatus: to } }));
+          await this.quota.spend(UNITS.broadcastUpdate);
+          data.privacy = to;
+        } catch (error) {
+          data.lastError = `privacy after end: ${error instanceof Error ? error.message.slice(0, 160) : 'unknown'}`;
+        }
+      }
       data.mirrorAttempts = 0;
       data.mirrorError = null;
       // The ingest point has done its job; the key must not outlive it.
@@ -703,6 +931,25 @@ export class LiveService {
         ingest: key ? { rtmpUrl: row.ingestUrl, backupRtmpUrl: row.backupIngestUrl, streamKey: key } : null,
         lastError: row.lastError,
         createdAt: row.createdAt.toISOString(),
+        settings: {
+          description: row.description,
+          categoryId: row.categoryId,
+          tags: row.tags,
+          privacy: row.privacy as LivePrivacy,
+          enableDvr: row.enableDvr,
+          latency: row.latency as 'normal' | 'low' | 'ultraLow',
+          autoStart: row.autoStart,
+          autoStop: row.autoStop,
+          privacyAfterEnd: (row.privacyAfterEnd as LivePrivacy | null) ?? null,
+          chatEnabled: row.chatEnabled,
+          youtubeChatIn: row.youtubeChatIn,
+          teacherToYoutube: row.teacherToYoutube,
+          studentsToYoutube: row.studentsToYoutube,
+          thumbnailSetAt: row.thumbnailSetAt?.toISOString() ?? null,
+        },
+        // The one place a YouTube address is shown — to staff, and only once
+        // the teacher made the broadcast public on purpose.
+        shareUrl: row.privacy === 'public' && row.status !== 'deleted' ? `https://youtu.be/${row.broadcastId}` : null,
       };
     });
   }

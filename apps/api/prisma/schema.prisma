@@ -7989,9 +7989,65 @@ model LiveSession {
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  // ── Phase 2: everything YouTube lets a broadcast change ──────────────────
+  description         String            @default("")
+  /// `unlisted` / `public` / `private`. `embeddable` is not stored: it is
+  /// always on, because in-platform playback depends on it.
+  privacy             String            @default("unlisted")
+  categoryId          String            @default("27") @map("category_id")
+  tags                String[]          @default([])
+  enableDvr           Boolean           @default(true) @map("enable_dvr")
+  latency             String            @default("ultraLow")
+  autoStart           Boolean           @default(true) @map("auto_start")
+  autoStop            Boolean           @default(true) @map("auto_stop")
+  /// «بعد ما يخلص خليه…» — privacy to switch the recording to at the end.
+  privacyAfterEnd     String?           @map("privacy_after_end")
+  thumbnailSetAt      DateTime?         @map("thumbnail_set_at") @db.Timestamptz(3)
+  // ── Chat ────────────────────────────────────────────────────────────────
+  chatEnabled         Boolean           @default(true) @map("chat_enabled")
+  /// Bring YouTube's live chat in. Costs 5 quota units per poll while live.
+  youtubeChatIn       Boolean           @default(false) @map("youtube_chat_in")
+  teacherToYoutube    Boolean           @default(false) @map("teacher_to_youtube")
+  studentsToYoutube   Boolean           @default(false) @map("students_to_youtube")
+  /// YouTube's id for the broadcast's chat — output-only on the broadcast.
+  liveChatId          String?           @map("live_chat_id")
+  chatPageToken       String?           @map("chat_page_token")
+  chatNextPollAt      DateTime?         @map("chat_next_poll_at") @db.Timestamptz(3)
+  /// Platform accounts muted for THIS broadcast's chat.
+  mutedUserIds        String[]          @default([]) @map("muted_user_ids")
+
+  chatMessages LiveChatMessage[]
+
   @@index([status])
   @@index([scheduledDeleteAt])
   @@index([mirrorStatus])
   @@map("live_sessions")
+  @@schema("app")
+}
+
+/// «شات البث» — one message under a broadcast: a student's, the teacher's,
+/// or one brought in from the YouTube live chat. Kept with the broadcast
+/// (cascade) so deleting a broadcast or clearing its chat takes them along.
+model LiveChatMessage {
+  id                   String      @id @default(uuid(7)) @db.Uuid
+  liveId               String      @map("live_id") @db.Uuid
+  /// `student` / `teacher` / `youtube`.
+  source               String
+  /// The platform account, for `student`/`teacher`; `null` for `youtube`.
+  userId               String?     @map("user_id")
+  /// A snapshot — the short name shown, decided when it was written.
+  authorName           String      @map("author_name")
+  body                 String
+  pinned               Boolean     @default(false)
+  /// YouTube's id: the message we brought in, or the one we posted there.
+  youtubeMessageId     String?     @unique @map("youtube_message_id")
+  youtubeAuthorChannel String?     @map("youtube_author_channel")
+  deletedAt            DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  live LiveSession @relation(fields: [liveId], references: [id], onDelete: Cascade)
+
+  @@index([liveId, createdAt])
+  @@map("live_chat_messages")
   @@schema("app")
 }

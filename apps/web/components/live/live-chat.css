@@ -1,0 +1,170 @@
+/* =============================================================================
+   «الشات» under a broadcast — shared by the student watch page and the
+   teacher's card in `/admin/live`. Tokens only; logical properties. Messages
+   are `dir="auto"` so an English question reads left-to-right on its own.
+   ========================================================================== */
+
+.live-chat {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--n-1);
+}
+.live-chat__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.live-chat__title {
+  margin: 0;
+  font-size: var(--fs-text-base);
+  font-weight: 800;
+  color: var(--n-12);
+}
+.live-chat__status {
+  font-size: var(--fs-text-xs);
+  color: var(--n-11);
+}
+.live-chat__tools {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-inline-start: auto;
+}
+.live-chat__pinned {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--r-md);
+  background: color-mix(in oklab, var(--viz-5) 16%, var(--n-1));
+  color: var(--n-12);
+  font-size: var(--fs-text-sm);
+}
+.live-chat__pinned-label {
+  font-weight: 800;
+}
+.live-chat__list {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  max-block-size: 22rem;
+  min-block-size: 8rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+.live-chat__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--r-md);
+  font-size: var(--fs-text-sm);
+  line-height: 1.7;
+  color: var(--n-12);
+}
+.live-chat__line[data-source='teacher'] {
+  background: color-mix(in oklab, var(--viz-3) 12%, var(--n-1));
+}
+.live-chat__line[data-mine] {
+  background: color-mix(in oklab, var(--viz-2) 10%, var(--n-1));
+}
+.live-chat__line[data-pinned] {
+  border-inline-start: 3px solid var(--viz-5);
+}
+.live-chat__author {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 800;
+  color: var(--n-11);
+}
+.live-chat__line[data-source='teacher'] .live-chat__author {
+  color: var(--viz-3);
+}
+.live-chat__body {
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.live-chat__tag {
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  font-size: var(--fs-text-xs);
+  font-weight: 700;
+  color: var(--n-11);
+  background: var(--n-3);
+}
+.live-chat__tag--warn {
+  color: var(--n-12);
+  background: color-mix(in oklab, var(--viz-4) 16%, var(--n-1));
+}
+.live-chat__empty {
+  padding: 1rem 0.5rem;
+  color: var(--n-11);
+  font-size: var(--fs-text-sm);
+  text-align: center;
+}
+.live-chat__form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.live-chat__input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 2.6rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--n-1);
+  color: var(--n-12);
+  font: inherit;
+}
+.live-chat__send {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 2.6rem;
+  block-size: 2.6rem;
+  border: 0;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--viz-3);
+  cursor: pointer;
+}
+.live-chat__send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* The arrow points the way the text runs. */
+.live-chat__send svg {
+  transform: scaleX(-1);
+}
+.live-chat__notice {
+  margin: 0;
+  color: var(--n-11);
+  font-size: var(--fs-text-sm);
+}
+
+/* ── Teacher's extras ─────────────────────────────────────────────────────── */
+.live-chat__meta {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+.live-chat__actions {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin-inline-start: auto;
+}
+.live-chat__actions .live-icon-btn,
+.live-chat__tools .live-icon-btn {
+  margin-inline-start: 0;
+  inline-size: 1.9rem;
+  block-size: 1.9rem;
+}

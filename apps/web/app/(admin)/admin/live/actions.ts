@@ -3,6 +3,7 @@
 import {
   LiveSessionAdminSchema,
   type LiveCreateInput,
+  type LiveSettingsInput,
   type LiveSessionAdmin,
 } from '@ayman/contracts/live';
 import { YoutubeConnectStartSchema, type YoutubeConnectStart } from '@ayman/contracts/youtube/studio';
@@ -57,4 +58,9 @@ export async function deleteLiveAction(id: string): Promise<ActionResult<null>> 
     await adminSendVoid('DELETE', one(id));
     return null;
   }, true);
+}
+
+/** «إعدادات البث» — only the fields that changed; the API makes one YouTube call for them. */
+export async function updateLiveSettingsAction(id: string, input: LiveSettingsInput): Promise<ActionResult<LiveSessionAdmin>> {
+  return attempt(() => adminSend('POST', one(id, '/settings'), input, LiveSessionAdminSchema), true);
 }

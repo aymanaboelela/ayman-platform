@@ -7,6 +7,7 @@ import { ArrowRight, Radio } from 'lucide-react';
 import { liveCopy } from '@ayman/contracts/copy/live';
 import type { LiveWatch } from '@ayman/contracts/live';
 import { VideoLesson } from '@/components/player/video-lesson';
+import { LiveChat } from './live-chat';
 
 const w = liveCopy.watch;
 
@@ -100,6 +101,8 @@ export function LiveWatchView({ watch, watermark }: { watch: LiveWatch; watermar
           <p>{watch.scheduledStartAt && watch.status === 'scheduled' ? w.waitingAt(when(watch.scheduledStartAt)) : w.waitingSoon}</p>
         </section>
       )}
+
+      <LiveChat liveId={watch.id} open={pending} />
     </main>
   );
 }

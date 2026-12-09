@@ -34,6 +34,10 @@ const MASCULINE_ONLY = new Set([
   'عليك',
   'بيك',
   'مشترك',
+  'غيّر',
+  'افصل',
+  'اكتب',
+  'ارفع',
 ]);
 
 /** Every word on the screen: strings, and what the copy functions return. */
@@ -54,7 +58,7 @@ describe('live copy voice', () => {
   });
 
   it('gives students no YouTube link or address', () => {
-    const studentFacing = words({ banner: liveCopy.banner, watch: liveCopy.watch, notification: liveCopy.notification });
+    const studentFacing = words({ banner: liveCopy.banner, watch: liveCopy.watch, chat: liveCopy.chat, notification: liveCopy.notification });
     expect(studentFacing.filter((s) => /youtu|يوتيوب/i.test(s))).toEqual([]);
   });
 });
