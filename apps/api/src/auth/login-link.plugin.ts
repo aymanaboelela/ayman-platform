@@ -7,16 +7,10 @@ import { LOGIN_LINK_REFUSED_QUERY, type LoginLinkRefusal } from '@ayman/contract
 import type { AuditService } from '../audit/audit.service';
 import type { PrismaClient } from '../generated/prisma/client';
 import { readDeviceId } from '../modules/sessions/device-identity';
+import { copy } from '@ayman/contracts/copy';
+import { tenantName } from '../common/tenant';
 import { asLoginLinkStore, consumeLoginLink } from './login-link';
-
-/**
- * Link-preview fetchers and scanners that GET a URL to draw a card. A one-time
- * link opened by one of them is burnt before the student ever taps it — the
- * classic magic-link failure — so they get a blank 200 and the token stays
- * live. A real browser navigating sends none of these.
- */
-const PREVIEW_AGENT =
-  /whatsapp|facebookexternalhit|facebot|telegrambot|twitterbot|slackbot|discordbot|linkedinbot|skypeuripreview|googlebot|bingbot|preview|crawler|spider|bot\b/i;
+import { isPreviewAgent, LOGIN_LINK_GATE_HEADERS, renderLoginLinkGate } from './login-link-gate';
 
 export interface LoginLinkPluginOptions {
   prisma: PrismaClient;
@@ -35,6 +29,11 @@ export interface LoginLinkPluginOptions {
 /**
  * «رابط دخول» — `GET /api/auth/login-link?token=…`. Opens a one-time link
  * (`login-link.ts`) and lands the student on `/dashboard`, signed in.
+ *
+ * A user agent that looks like a link-preview fetcher (`login-link-gate.ts`)
+ * gets a one-button page instead, whose form `POST`s the token back here; only
+ * that POST (or a plain browser GET) burns it. A preview never submits a form,
+ * and a phone misread as a bot is one tap from the same sign-in.
  *
  * ## Why a plugin and not a Nest route
  *
@@ -68,14 +67,27 @@ export function loginLink(options: LoginLinkPluginOptions) {
     endpoints: {
       loginLink: createAuthEndpoint(
         '/login-link',
-        { method: 'GET', query: z.object({ token: z.string().max(256) }) },
+        {
+          method: ['GET', 'POST'],
+          // GET carries the token in the link; the gate's form POSTs it in the body.
+          query: z.object({ token: z.string().max(256).optional() }).optional(),
+          body: z.object({ token: z.string().max(256).optional() }).optional(),
+          // Better Auth accepts JSON only by default; a script-free HTML form
+          // can only send form-urlencoded.
+          metadata: { allowedMediaTypes: ['application/x-www-form-urlencoded', 'application/json'] },
+        },
         async (ctx) => {
           const headers = ctx.request?.headers;
           const userAgent = headers?.get('user-agent')?.slice(0, 512) || null;
           const ipAddress = headers?.get('cf-connecting-ip')?.trim() || null;
+          const isPost = ctx.request?.method === 'POST';
+          const token = (isPost ? ctx.body?.token : ctx.query?.token) ?? '';
 
-          if (userAgent !== null && PREVIEW_AGENT.test(userAgent)) {
-            return new Response(null, { status: 200, headers: { 'cache-control': 'no-store' } });
+          if (!isPost && isPreviewAgent(userAgent)) {
+            return new Response(renderLoginLinkGate(token, tenantName(copy.site.platformName)), {
+              status: 200,
+              headers: LOGIN_LINK_GATE_HEADERS,
+            });
           }
 
           const refuse = async (reason: LoginLinkRefusal, userId: string | null): Promise<never> => {
@@ -100,7 +112,7 @@ export function loginLink(options: LoginLinkPluginOptions) {
             throw ctx.redirect(target.toString());
           };
 
-          const consumed = await consumeLoginLink(store, ctx.query.token);
+          const consumed = await consumeLoginLink(store, token);
           if (!consumed.ok) return refuse(consumed.reason, 'userId' in consumed ? consumed.userId : null);
 
           const user = await ctx.context.internalAdapter.findUserById(consumed.userId);

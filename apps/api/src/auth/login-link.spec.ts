@@ -28,7 +28,7 @@ interface UserRow {
   phoneNumber: string | null;
 }
 
-function store(users: UserRow[]) {
+function store(users: UserRow[], optedOut: string[] = []) {
   const rows = new Map<string, Row>();
   const matches = (row: Row, where: Record<string, unknown>) =>
     Object.entries(where).every(([key, condition]) => {
@@ -46,6 +46,10 @@ function store(users: UserRow[]) {
     $executeRaw: (async () => 1) as never,
     user: {
       findUnique: async ({ where }: { where: { id: string } }) => users.find((u) => u.id === where.id) ?? null,
+    } as never,
+    marketingOptOut: {
+      findUnique: async ({ where }: { where: { phone: string } }) =>
+        optedOut.includes(where.phone) ? { phone: where.phone } : null,
     } as never,
     verification: {
       create: async ({ data }: { data: Omit<Row, 'createdAt'> & { createdAt?: Date } }) => {
@@ -108,6 +112,23 @@ describe('issueLoginLink', () => {
     await expect(issueLoginLink(store([staff]).fake, student.id, NOW)).resolves.toEqual({ status: 'not_student' });
     const noPhone = { ...student, phoneNumber: null };
     await expect(issueLoginLink(store([noPhone]).fake, student.id, NOW)).resolves.toEqual({ status: 'no_phone' });
+    const garbage = { ...student, phoneNumber: '123' };
+    await expect(issueLoginLink(store([garbage]).fake, student.id, NOW)).resolves.toEqual({ status: 'no_phone' });
+  });
+});
+
+describe('issueLoginLink and «قف»', () => {
+  it('checks the opt-out on the number the link goes to — the account\'s current one, normalised', async () => {
+    // Stored local-format on the account; opt-outs are stored E.164.
+    const localFormat = { ...student, phoneNumber: '01000000001' };
+    const s = store([localFormat], ['+201000000001']);
+    await expect(issueLoginLink(s.fake, student.id, NOW)).resolves.toEqual({ status: 'opted_out' });
+    expect(s.rows.size).toBe(0);
+  });
+
+  it('sends to a number that has not opted out, and returns it normalised', async () => {
+    const s = store([{ ...student, phoneNumber: '01000000001' }], ['+201000000002']);
+    await expect(issueLoginLink(s.fake, student.id, NOW)).resolves.toMatchObject({ status: 'issued', phone: '+201000000001' });
   });
 });
 

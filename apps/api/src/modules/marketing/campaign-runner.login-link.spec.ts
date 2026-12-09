@@ -49,7 +49,7 @@ const campaign = {
   dailyCoupon: null,
 };
 
-function harness(opts: { recentLinkAt?: Date | null; sendFails?: boolean } = {}) {
+function harness(opts: { recentLinkAt?: Date | null; sendFails?: boolean; optedOut?: string[] } = {}) {
   const verifications = new Map<string, { id: string; identifier: string; value: string }>();
   const recipientUpdate = jest.fn().mockResolvedValue(undefined);
   const send = opts.sendFails
@@ -63,7 +63,11 @@ function harness(opts: { recentLinkAt?: Date | null; sendFails?: boolean } = {})
       findFirst: jest.fn().mockResolvedValue({ id: 'r1', phone: '+201000000000', name: 'طالب', userId: 'u1', attempts: 0 }),
       update: recipientUpdate,
     },
-    marketingOptOut: { findUnique: jest.fn().mockResolvedValue(null) },
+    marketingOptOut: {
+      findUnique: jest.fn(async ({ where }: { where: { phone: string } }) =>
+        (opts.optedOut ?? []).includes(where.phone) ? { phone: where.phone } : null,
+      ),
+    },
     mediaAsset: { findUnique: jest.fn().mockResolvedValue(null) },
     // The account's CURRENT number differs from the queued one on purpose.
     user: { findUnique: jest.fn().mockResolvedValue({ id: 'u1', role: 'student', bannedAt: null, phoneNumber: '+201111111111' }) },
@@ -141,5 +145,21 @@ describe('CampaignRunner — login-link campaigns', () => {
     const rows = [...verifications.values()];
     expect(rows).toHaveLength(1);
     expect(rows[0].identifier).not.toBe(LOGIN_LINK_LIVE);
+  });
+  it('checks «قف» on the number the link would go to, not the queued one', async () => {
+    // Current number opted out → skipped, nothing minted, nothing sent.
+    const stopped = harness({ optedOut: ['+201111111111'] });
+    await stopped.runner.tick();
+    expect(stopped.send).not.toHaveBeenCalled();
+    expect(stopped.verifications.size).toBe(0);
+    expect(stopped.recipientUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'skipped', error: 'طلب إيقاف' }) }),
+    );
+
+    // Only the OLD queued number opted out → the current one still gets its link.
+    const moved = harness({ optedOut: ['+201000000000'] });
+    await moved.runner.tick();
+    expect(moved.send).toHaveBeenCalledTimes(1);
+    expect((moved.send.mock.calls[0][0] as { phone: string }).phone).toBe('+201111111111');
   });
 });

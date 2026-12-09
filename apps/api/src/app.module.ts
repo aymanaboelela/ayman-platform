@@ -79,6 +79,7 @@ import { EngagementModule } from './modules/engagement/engagement.module';
 import { AdminProfileModule } from './modules/admin/profile/admin-profile.module';
 import { PasswordResetModule } from './modules/password-reset/password-reset.module';
 import { LoginLinkModule } from './modules/login-link/login-link.module';
+import { redactUrlSecrets } from './common/logging/redact-url';
 
 @Module({
   imports: [
@@ -101,6 +102,15 @@ import { LoginLinkModule } from './modules/login-link/login-link.module';
             '*.client_secret',
           ],
           remove: true,
+        },
+        // `redact` works on object paths, not inside a string, so the URL gets
+        // its own pass: a one-time login link's `?token=` is a live credential
+        // until it's opened (CLAUDE.md §1: logs are read by more than one person).
+        serializers: {
+          req: (req: { url?: string }) => {
+            req.url = redactUrlSecrets(req.url);
+            return req;
+          },
         },
       },
     }),

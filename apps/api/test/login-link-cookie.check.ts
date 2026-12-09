@@ -110,33 +110,67 @@ async function main(): Promise<void> {
     ],
   });
 
-  const issued = await issueLoginLink(prisma as never, user.id);
-  if (issued.status !== 'issued') throw new Error(`could not issue: ${issued.status}`);
-  const url = `${process.env.APP_URL}/api/auth/login-link?token=${issued.token}`;
+  const linkFor = async (): Promise<{ token: string; url: string }> => {
+    rows.clear(); // the 24 h gap is the store's business, not this check's
+    const issued = await issueLoginLink(prisma as never, user.id);
+    if (issued.status !== 'issued') throw new Error(`could not issue: ${issued.status}`);
+    return { token: issued.token, url: `${process.env.APP_URL}/api/auth/login-link?token=${issued.token}` };
+  };
   const browser = { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36' };
+  const cubot = { 'user-agent': 'Mozilla/5.0 (Linux; Android 12; CUBOT X50) AppleWebKit/537.36 Chrome/119.0 Mobile Safari/537.36' };
 
   const failures: string[] = [];
+  let lastSetCookie = '';
   const expect = (ok: boolean, what: string) => (ok ? console.log(`  ✓ ${what}`) : failures.push(what));
-
-  // A link-preview fetcher must not burn it.
-  const preview = await check.handler(new Request(url, { headers: { 'user-agent': 'WhatsApp/2.24.1 A' } }));
-  expect(preview.status === 200 && preview.headers.get('set-cookie') === null, 'a link preview neither signs in nor burns the token');
-
-  const opened = await check.handler(new Request(url, { headers: browser }));
-  const setCookie = opened.headers.get('set-cookie') ?? '';
-  const sessionCookie = setCookie.split(/,(?=\s*[^;,]+=)/).find((c) => /session_token=/.test(c)) ?? '';
+  const sessionCookieOf = (res: Response): string => {
+    lastSetCookie = res.headers.get('set-cookie') ?? '';
+    return lastSetCookie.split(/,(?=\s*[^;,]+=)/).find((c) => /session_token=/.test(c)) ?? '';
+  };
   const expectedName = process.env.NODE_ENV === 'production' ? '__Host-session_token=' : 'session_token=';
-  expect(opened.status === 302 && (opened.headers.get('location') ?? '').endsWith('/dashboard'), 'opens to /dashboard');
-  expect(sessionCookie.trim().startsWith(expectedName), `sets ${expectedName.slice(0, -1)}`);
-  expect(/Max-Age=34560000/i.test(sessionCookie), 'with the full 400-day Max-Age');
-  expect(/HttpOnly/i.test(sessionCookie) && /SameSite=Lax/i.test(sessionCookie) && /Path=\//i.test(sessionCookie), 'HttpOnly, SameSite=Lax, Path=/');
-  expect(sessions.length === 1, 'writes exactly one session');
+  const expectSignedIn = (res: Response, how: string) => {
+    const cookie = sessionCookieOf(res);
+    expect(res.status === 302 && (res.headers.get('location') ?? '').endsWith('/dashboard'), `${how}: opens to /dashboard`);
+    expect(cookie.trim().startsWith(expectedName), `${how}: sets ${expectedName.slice(0, -1)}`);
+    expect(/Max-Age=34560000/i.test(cookie), `${how}: with the full 400-day Max-Age`);
+    expect(/HttpOnly/i.test(cookie) && /SameSite=Lax/i.test(cookie) && /Path=\//i.test(cookie), `${how}: HttpOnly, SameSite=Lax, Path=/`);
+  };
 
-  const replay = await check.handler(new Request(url, { headers: browser }));
+  // 1. A link-preview fetcher gets the one-tap gate and burns nothing.
+  const gated = await linkFor();
+  const preview = await check.handler(new Request(gated.url, { headers: { 'user-agent': 'WhatsApp/2.24.1 A' } }));
+  const gate = await preview.text();
+  expect(
+    preview.status === 200 && preview.headers.get('set-cookie') === null && /text\/html/.test(preview.headers.get('content-type') ?? ''),
+    'a link preview gets an HTML page, no cookie',
+  );
+  expect(gate.includes('method="post"') && gate.includes(`value="${gated.token}"`), 'the page posts the token back');
+  expect([...rows.values()][0]?.identifier === 'login-link', 'the token is still live after the preview');
+
+  // 2. Tapping «دخول» on that page burns it and signs in.
+  const origin = process.env.APP_URL!;
+  const post = (token: string) =>
+    check.handler(
+      new Request(`${origin}/api/auth/login-link`, {
+        method: 'POST',
+        headers: { ...browser, origin, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token }).toString(),
+      }),
+    );
+  const tapped = await post(gated.token);
+  expectSignedIn(tapped, "the gate POST");
+  const replayPost = await post(gated.token);
+  expect((replayPost.headers.get('location') ?? '').endsWith('/login?link=used'), 'a second POST lands on /login?link=used');
+
+  // 3. A browser — including a CUBOT phone, once misread as a bot — goes straight in.
+  const direct = await linkFor();
+  expectSignedIn(await check.handler(new Request(direct.url, { headers: cubot })), 'a CUBOT phone');
+  expect(sessions.length === 2, 'writes exactly one session per link');
+
+  const replay = await check.handler(new Request(direct.url, { headers: browser }));
   expect((replay.headers.get('location') ?? '').endsWith('/login?link=used'), 'a replay lands on /login?link=used');
 
   if (failures.length > 0) {
-    console.error(`login-link cookie check FAILED:\n${failures.map((f) => `  ✗ ${f}`).join('\n')}\nSet-Cookie: ${setCookie.replace(/=[^;]+/g, '=…')}`);
+    console.error(`login-link cookie check FAILED:\n${failures.map((f) => `  ✗ ${f}`).join('\n')}\nSet-Cookie: ${lastSetCookie.replace(/=[^;]+/g, '=…')}`);
     process.exit(1);
   }
   console.log('login-link cookie check passed');

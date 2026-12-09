@@ -4,6 +4,7 @@ import {
   LOGIN_LINK_TTL_SECONDS,
   type LoginLinkRefusal,
 } from '@ayman/contracts/admin/login-link';
+import { normalizeEgyptianPhone } from '@ayman/contracts/phone';
 import type { Prisma, PrismaClient } from '../generated/prisma/client';
 
 /**
@@ -53,14 +54,14 @@ export function loginLinkRowId(hash: string): string {
  * What both halves need from Prisma — the client or a transaction client.
  * Narrow on purpose: the specs implement exactly this.
  */
-export type LoginLinkStore = Pick<PrismaClient, 'user' | 'verification' | '$executeRaw'> & {
+export type LoginLinkStore = Pick<PrismaClient, 'user' | 'verification' | 'marketingOptOut' | '$executeRaw'> & {
   $transaction<T>(fn: (tx: LoginLinkStore) => Promise<T>): Promise<T>;
 };
 
 export type IssueResult =
   | { status: 'issued'; token: string; rowId: string; phone: string; expiresAt: Date }
   | { status: 'recent'; lastSentAt: Date }
-  | { status: 'banned' | 'not_student' | 'no_phone' };
+  | { status: 'banned' | 'not_student' | 'no_phone' | 'opted_out' };
 
 /**
  * Mints one link for a student, or says why not. The caller sends it; nothing
@@ -79,8 +80,14 @@ export async function issueLoginLink(prisma: LoginLinkStore, userId: string, now
   // A missing account reads as «not a student»: nothing to send to either way.
   if (!user || user.role !== 'student') return { status: 'not_student' };
   if (user.bannedAt) return { status: 'banned' };
-  if (!user.phoneNumber) return { status: 'no_phone' };
-  const phone = user.phoneNumber;
+  // The number the link is SENT to — the account's current one, normalised the
+  // way `marketing_opt_outs` stores it — is the number the opt-out is checked
+  // against. Checking a queued or remembered number instead lets a «قف» on the
+  // current number through.
+  const phone = normalizeEgyptianPhone(user.phoneNumber ?? '');
+  if (!phone) return { status: 'no_phone' };
+  const optedOut = await prisma.marketingOptOut.findUnique({ where: { phone }, select: { phone: true } });
+  if (optedOut) return { status: 'opted_out' };
 
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`login-link:${userId}`}))`;

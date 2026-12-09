@@ -85,6 +85,9 @@ const MAX_ATTEMPTS = 3;
 /** A skipped recipient costs a short pause, not a full gap — nothing was sent. */
 const SKIP_DELAY_MS = 5_000;
 
+/** The skip reason every opt-out writes — `CampaignService.addOptOut` uses the same words. */
+const OPTED_OUT_REASON = 'طلب إيقاف';
+
 /**
  * ⚠️ THE DEAD-MAN'S SWITCH. Read this before touching either constant.
  *
@@ -240,12 +243,20 @@ export class CampaignRunner {
 
     // Re-checked per message, not only when the audience was resolved: a
     // «قف» that arrives on day three has to stop days four and five.
-    const optedOut = await this.prisma.marketingOptOut.findUnique({
-      where: { phone: recipient.phone },
-      select: { phone: true },
-    });
+    //
+    // A login-link campaign does NOT send to `recipient.phone`: the link goes
+    // to the account's CURRENT number (`loginLinkText`), which can differ from
+    // the one queued days ago. Its opt-out is checked on that number, inside
+    // `issueLoginLink`, before a link is minted — so it is skipped here rather
+    // than checked against a number nothing will be sent to.
+    const optedOut = campaign.loginLink
+      ? null
+      : await this.prisma.marketingOptOut.findUnique({
+          where: { phone: recipient.phone },
+          select: { phone: true },
+        });
     if (optedOut) {
-      await this.settle(recipient.id, { status: 'skipped', error: 'طلب إيقاف' });
+      await this.settle(recipient.id, { status: 'skipped', error: OPTED_OUT_REASON });
       await this.reschedule(campaign, new Date(now.getTime() + SKIP_DELAY_MS), state);
       return;
     }
@@ -486,7 +497,9 @@ export class CampaignRunner {
         ? results.not_student
         : minted.result.status === 'recent'
           ? formatCopy(results.recent, { at: minted.result.lastSentAt.toISOString().slice(0, 16).replace('T', ' ') })
-          : results[minted.result.status];
+          : minted.result.status === 'opted_out'
+            ? OPTED_OUT_REASON
+            : results[minted.result.status];
     await this.settle(recipient.id, { status: 'skipped', error: reason.slice(0, 300) });
     await this.reschedule(campaign, new Date(now.getTime() + SKIP_DELAY_MS), state);
     return null;

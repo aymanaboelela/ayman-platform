@@ -59,6 +59,8 @@ export const LoginLinkSendResultSchema = z.object({
     'no_phone',
     'banned',
     'not_student',
+    /** The account's current number asked to stop messages (`marketing_opt_outs`). */
+    'opted_out',
   ]),
   /** When the last link went out — set on `recent`. */
   lastSentAt: z.string().nullable().optional(),
