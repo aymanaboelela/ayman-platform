@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import { z } from 'zod';
 import { Download, MicOff, Mic, Pin, PinOff, Send, Trash2 } from 'lucide-react';
 import { liveCopy } from '@ayman/contracts/copy/live';
 import {
@@ -10,10 +11,26 @@ import {
   type LiveChatAdminMessage,
   type LiveSessionAdmin,
 } from '@ayman/contracts/live';
-import { ApiRequestError, apiDelete, apiGet, apiPost, apiPostVoid } from '@/lib/api';
+import { ApiRequestError, apiGet, apiPost, resolve } from '@/lib/api';
+import { CSRF_HEADER, readCsrfToken } from '@/lib/csrf';
 import { liveErrorText } from '@/lib/live/errors';
 import { ChatLine, useStickToBottom } from '@/components/live/live-chat';
 import { upsertMessage, useLiveChat } from '@/components/live/use-live-chat';
+
+/**
+ * A moderation call that answers 204: the refusal's JSON body is kept on the
+ * error (`apiPostVoid`/`apiDelete` drop it), so «مكتوم بالفعل» and «الحصة
+ * خلصت» reach the screen as their own sentences.
+ */
+async function moderate(method: 'POST' | 'DELETE', path: string, body?: unknown): Promise<void> {
+  const response = await fetch(resolve(path), {
+    method,
+    credentials: 'same-origin',
+    headers: { accept: 'application/json', 'content-type': 'application/json', [CSRF_HEADER]: readCsrfToken() },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) throw new ApiRequestError(response.status, path, await response.json().catch(() => undefined));
+}
 
 const a = liveCopy.admin;
 const t = a.chat;
@@ -33,6 +50,13 @@ export function ChatPanel({ session, canPublish }: { session: LiveSessionAdmin; 
   const [mutedIds, setMutedIds] = useState<string[]>([]);
   const [text, setText] = useState('');
   const [toYoutube, setToYoutube] = useState(session.settings.teacherToYoutube);
+  // The setting is the default; when it is changed in «الإعدادات», follow it
+  // (adjusted during render, React's pattern for state derived from a prop).
+  const [followed, setFollowed] = useState(session.settings.teacherToYoutube);
+  if (followed !== session.settings.teacherToYoutube) {
+    setFollowed(session.settings.teacherToYoutube);
+    setToYoutube(session.settings.teacherToYoutube);
+  }
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const { ref, onScroll } = useStickToBottom(state.messages.length);
@@ -81,39 +105,50 @@ export function ChatPanel({ session, canPublish }: { session: LiveSessionAdmin; 
 
   const pin = (message: LiveChatAdminMessage) =>
     act(async () => {
-      if (message.pinned) await apiDelete(`${base}/chat/${message.id}/pin`);
-      else await apiPostVoid(`${base}/chat/${message.id}/pin`);
+      if (message.pinned) await moderate('DELETE', `${base}/chat/${message.id}/pin`);
+      else await moderate('POST', `${base}/chat/${message.id}/pin`);
     });
 
   const remove = (message: LiveChatAdminMessage) =>
     act(async () => {
-      await apiDelete(`${base}/chat/${message.id}`);
+      await moderate('DELETE', `${base}/chat/${message.id}`);
       setState((s) => ({ ...s, messages: s.messages.filter((m) => m.id !== message.id) }));
     });
 
   const mute = (message: LiveChatAdminMessage) => {
     if (message.source === 'youtube' && !window.confirm(t.muteYoutubeConfirm)) return;
     act(async () => {
-      await apiPostVoid(`${base}/chat/${message.id}/mute`);
+      await moderate('POST', `${base}/chat/${message.id}/mute`);
       if (message.userId) setMutedIds((ids) => [...new Set([...ids, message.userId!])]);
+      // A YouTube viewer has no account id: every line of theirs is marked by
+      // the server on the next read; this one is marked now.
       setState((s) => ({
         ...s,
-        messages: s.messages.map((m) => (m.userId !== null && m.userId === message.userId ? { ...m, muted: true } : m)),
+        messages: s.messages.map((m) =>
+          (message.userId !== null && m.userId === message.userId) || m.id === message.id ? { ...m, muted: true } : m,
+        ),
       }));
     });
   };
 
   const unmute = (userId: string) =>
     act(async () => {
-      await apiPostVoid(`${base}/chat/unmute`, { userId });
+      await moderate('POST', `${base}/chat/unmute`, { userId });
       setMutedIds((ids) => ids.filter((id) => id !== userId));
       setState((s) => ({ ...s, messages: s.messages.map((m) => (m.userId === userId ? { ...m, muted: false } : m)) }));
+    });
+
+  const unmuteAll = () =>
+    act(async () => {
+      await apiPost(`${base}/chat/unmute-all`, z.object({ unmuted: z.number() }), {});
+      setMutedIds([]);
+      setState((s) => ({ ...s, messages: s.messages.map((m) => (m.userId !== null ? { ...m, muted: false } : m)) }));
     });
 
   const clear = () => {
     if (!window.confirm(t.clearConfirm)) return;
     act(async () => {
-      await apiDelete(`${base}/chat`);
+      await moderate('DELETE', `${base}/chat`);
       setState((s) => ({ ...s, messages: [] }));
     });
   };
@@ -143,7 +178,11 @@ export function ChatPanel({ session, canPublish }: { session: LiveSessionAdmin; 
             <span className="live-chat__meta">
               {message.source === 'youtube' ? <span className="live-chat__tag">{t.fromYoutube}</span> : null}
               {message.sentToYoutube ? <span className="live-chat__tag">{t.sentToYoutube}</span> : null}
-              {message.muted ? <span className="live-chat__tag live-chat__tag--warn">{t.muted}</span> : null}
+              {message.muted ? (
+                <span className="live-chat__tag live-chat__tag--warn" title={message.source === 'youtube' ? t.youtubeMuteNote : undefined}>
+                  {t.muted}
+                </span>
+              ) : null}
             </span>
             {canPublish ? (
               <span className="live-chat__actions">
@@ -173,8 +212,8 @@ export function ChatPanel({ session, canPublish }: { session: LiveSessionAdmin; 
       {mutedIds.length > 0 && canPublish ? (
         <p className="live-muted live-small">
           {t.muted}: {mutedIds.length}{' '}
-          <button type="button" className="live-link" disabled={pending} onClick={() => mutedIds.forEach((id) => unmute(id))}>
-            {t.unmute}
+          <button type="button" className="live-link" disabled={pending} onClick={unmuteAll}>
+            {t.unmuteAll}
           </button>
         </p>
       ) : null}

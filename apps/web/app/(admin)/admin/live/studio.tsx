@@ -330,6 +330,7 @@ function SessionCard({
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const isActive = ACTIVE.has(session.status);
+  const [chatOpen, setChatOpen] = useState(session.status === 'live');
 
   useEffect(() => {
     if (!isActive) return;
@@ -413,12 +414,15 @@ function SessionCard({
       ) : null}
 
       {session.status !== 'deleted' ? (
-        <details className="live-panel" open={session.status === 'live'}>
+        <details className="live-panel" open={chatOpen} onToggle={(event) => setChatOpen(event.currentTarget.open)}>
           <summary className="live-panel__summary">
             <MessageSquare className="size-4" aria-hidden="true" />
             {a.chat.title}
           </summary>
-          <ChatPanel session={session} canPublish={canPublish} />
+          {/* Mounted only while open: each panel is an SSE stream (3 per account
+              at most) and a «someone is watching» mark that keeps the YouTube
+              poll spending. Collapsing unmounts it, which closes the stream. */}
+          {chatOpen ? <ChatPanel session={session} canPublish={canPublish} /> : null}
         </details>
       ) : null}
 

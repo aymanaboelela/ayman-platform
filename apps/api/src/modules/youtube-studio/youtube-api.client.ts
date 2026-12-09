@@ -105,13 +105,30 @@ export interface RawBroadcast {
     title?: string;
     description?: string;
     scheduledStartTime?: string;
+    scheduledEndTime?: string;
     actualStartTime?: string;
     actualEndTime?: string;
     /** Output-only — the id of the broadcast's live chat. */
     liveChatId?: string;
   };
-  status?: { lifeCycleStatus?: string; privacyStatus?: string };
-  contentDetails?: { boundStreamId?: string };
+  status?: { lifeCycleStatus?: string; privacyStatus?: string; selfDeclaredMadeForKids?: boolean };
+  /** Everything `liveBroadcasts.update` replaces when the part is sent — read it, merge over it, send it whole. */
+  contentDetails?: {
+    boundStreamId?: string;
+    boundStreamLastUpdateTimeMs?: string;
+    monitorStream?: { enableMonitorStream?: boolean; broadcastStreamDelayMs?: number; embedHtml?: string };
+    enableEmbed?: boolean;
+    enableDvr?: boolean;
+    enableContentEncryption?: boolean;
+    recordFromStart?: boolean;
+    enableClosedCaptions?: boolean;
+    closedCaptionsType?: string;
+    projection?: string;
+    enableLowLatency?: boolean;
+    latencyPreference?: string;
+    enableAutoStart?: boolean;
+    enableAutoStop?: boolean;
+  };
 }
 
 /** `liveStreams` — the ingest point and how healthy the signal is. */
@@ -138,22 +155,30 @@ export interface RawChatMessage {
 }
 
 /**
- * `liveBroadcasts.update`. The API keeps omitted sub-properties, EXCEPT that
- * `snippet.scheduledStartTime` and `contentDetails.monitorStream` must always
- * be sent — the caller passes the whole set it means.
+ * `liveBroadcasts.update`. Every part SENT is replaced whole: a mutable field
+ * left out is reset to its default (and a Studio-side edit is wiped). So the
+ * caller reads the broadcast first and sends each part complete — see
+ * `LiveService.updateSettings`. `snippet.scheduledStartTime` and
+ * `contentDetails.monitorStream` are required whenever their part is sent.
  */
 export interface BroadcastPatch {
   id: string;
-  snippet?: { title: string; description: string; scheduledStartTime: string };
+  snippet?: { title: string; description: string; scheduledStartTime: string; scheduledEndTime?: string };
   status?: { privacyStatus: string };
   contentDetails?: {
-    enableDvr: boolean;
-    enableAutoStart?: boolean;
-    enableAutoStop: boolean;
-    latencyPreference?: string;
+    monitorStream: { enableMonitorStream: boolean; broadcastStreamDelayMs?: number };
     /** Always true — in-platform playback depends on it. */
     enableEmbed: true;
-    monitorStream: { enableMonitorStream: false };
+    enableDvr?: boolean;
+    recordFromStart?: boolean;
+    enableClosedCaptions?: boolean;
+    closedCaptionsType?: string;
+    projection?: string;
+    enableLowLatency?: boolean;
+    latencyPreference?: string;
+    enableAutoStart?: boolean;
+    enableAutoStop?: boolean;
+    enableContentEncryption?: boolean;
   };
 }
 

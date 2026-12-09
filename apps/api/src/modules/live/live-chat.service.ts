@@ -160,7 +160,11 @@ export class LiveChatService {
     return toStudent(admin, viewer.id);
   }
 
-  async postAsTeacher(liveId: string, userId: string, body: string, toYoutube: boolean): Promise<LiveChatAdminMessage> {
+  /**
+   * `toYoutube` from the request wins — ticked or unticked; the broadcast's
+   * «ردودي تتبعت ليوتيوب» setting is only the default when it is left out.
+   */
+  async postAsTeacher(liveId: string, userId: string, body: string, toYoutube?: boolean): Promise<LiveChatAdminMessage> {
     const row = await this.live.findForChat(liveId);
     if (row.status === 'deleted') throw new BadRequestException('this broadcast was deleted');
     const message = await this.prisma.liveChatMessage.create({
@@ -169,7 +173,7 @@ export class LiveChatService {
     let admin = this.toAdmin(message, row);
     await this.realtime.publish(liveId, { type: 'message', message: admin });
 
-    if (toYoutube || row.teacherToYoutube) {
+    if (toYoutube ?? row.teacherToYoutube) {
       const sent = await this.toYoutube(row, message, message.body);
       if (sent) admin = { ...admin, sentToYoutube: true };
     }
@@ -195,10 +199,9 @@ export class LiveChatService {
     await this.prisma.liveChatMessage.update({ where: { id: message.id }, data: { deletedAt: new Date(), pinned: false } });
     await this.realtime.publish(liveId, { type: 'delete', id: message.id });
 
-    if (message.youtubeMessageId && (await this.quota.fits(UNITS.chatDelete))) {
+    if (message.youtubeMessageId && (await this.quota.reserve(UNITS.chatDelete))) {
       try {
         await this.connection.withAccess((token) => this.google.deleteChatMessage(token, message.youtubeMessageId!));
-        await this.quota.spend(UNITS.chatDelete);
       } catch (error) {
         if (!(error instanceof YoutubeApiError && error.status === 404)) {
           this.logger.warn(`youtube chat delete failed: ${error instanceof Error ? error.message : 'unknown'}`);
@@ -209,38 +212,59 @@ export class LiveChatService {
   }
 
   /**
-   * Mute whoever wrote this message, for this broadcast. A student: on the
-   * platform, free. A YouTube viewer: a temporary YouTube chat ban — 200
-   * units, refused past today's cap rather than spent anyway.
+   * Mute whoever wrote this message, for this broadcast.
+   *
+   * A student: on the platform, free — appended in ONE statement
+   * (`array_append`), so two mutes at once cannot overwrite each other.
+   *
+   * A YouTube viewer: a temporary YouTube chat ban (`YOUTUBE_MUTE_SECONDS`),
+   * 200 units, reserved first and refused past today's cap. The channel is
+   * recorded on the broadcast, so the button shows «مكتوم» and a second press
+   * is refused instead of paid again. The ban lifts by itself on YouTube.
    */
   async muteAuthor(liveId: string, messageId: string): Promise<void> {
     const row = await this.live.findForChat(liveId);
     const message = await this.message(liveId, messageId);
     if (message.source === 'student' && message.userId) {
-      if (!row.mutedUserIds.includes(message.userId)) {
-        await this.prisma.liveSession.update({ where: { id: liveId }, data: { mutedUserIds: [...row.mutedUserIds, message.userId] } });
-      }
+      await this.prisma.$executeRaw`
+        UPDATE app.live_sessions SET muted_user_ids = array_append(coalesce(muted_user_ids, '{}'), ${message.userId})
+        WHERE id = ${liveId}::uuid AND NOT (${message.userId} = ANY(coalesce(muted_user_ids, '{}')))`;
     } else if (message.source === 'youtube' && message.youtubeAuthorChannel && row.liveChatId) {
-      if (!(await this.quota.fits(UNITS.chatBan))) {
+      const channel = message.youtubeAuthorChannel;
+      if (row.youtubeBannedChannels.includes(channel)) {
+        throw new HttpException({ statusCode: 409, message: 'already muted on YouTube', code: 'live_chat_already_muted' }, 409);
+      }
+      if (!(await this.quota.reserve(UNITS.chatBan))) {
         throw new HttpException({ statusCode: 429, message: 'daily live quota reached', code: 'live_quota' }, 429);
       }
-      await this.connection.withAccess((token) =>
-        this.google.banFromChat(token, row.liveChatId!, message.youtubeAuthorChannel!, YOUTUBE_MUTE_SECONDS),
-      );
-      await this.quota.spend(UNITS.chatBan);
+      await this.live.callYoutube((token) => this.google.banFromChat(token, row.liveChatId!, channel, YOUTUBE_MUTE_SECONDS));
+      await this.prisma.$executeRaw`
+        UPDATE app.live_sessions SET youtube_banned_channels = array_append(coalesce(youtube_banned_channels, '{}'), ${channel})
+        WHERE id = ${liveId}::uuid AND NOT (${channel} = ANY(coalesce(youtube_banned_channels, '{}')))`;
     } else {
       throw new BadRequestException('this message has no author to mute');
     }
     await this.moderationAudit(liveId, { action: 'mute', messageId, source: message.source });
   }
 
+  /** One student back — `array_remove` in one statement, safe beside other mutes. */
   async unmute(liveId: string, userId: string): Promise<void> {
-    const row = await this.live.findForChat(liveId);
-    await this.prisma.liveSession.update({
-      where: { id: liveId },
-      data: { mutedUserIds: row.mutedUserIds.filter((id) => id !== userId) },
-    });
+    await this.live.findForChat(liveId);
+    await this.prisma.$executeRaw`
+      UPDATE app.live_sessions SET muted_user_ids = array_remove(coalesce(muted_user_ids, '{}'), ${userId}) WHERE id = ${liveId}::uuid`;
     await this.moderationAudit(liveId, { action: 'unmute', userId });
+  }
+
+  /**
+   * «إلغاء كتم الكل» — every student muted on this broadcast, in one call.
+   * YouTube bans are not lifted here (that is 200 units each); they end by
+   * themselves after `YOUTUBE_MUTE_SECONDS`.
+   */
+  async unmuteAll(liveId: string): Promise<{ unmuted: number }> {
+    const row = await this.live.findForChat(liveId);
+    await this.prisma.$executeRaw`UPDATE app.live_sessions SET muted_user_ids = '{}' WHERE id = ${liveId}::uuid`;
+    await this.moderationAudit(liveId, { action: 'unmute-all', count: row.mutedUserIds.length });
+    return { unmuted: row.mutedUserIds.length };
   }
 
   /** «مسح الشات» — every message of this broadcast, for good. */
@@ -288,12 +312,18 @@ export class LiveChatService {
         liveChatId: { not: null },
         OR: [{ chatNextPollAt: null }, { chatNextPollAt: { lte: now } }],
       },
+      // The longest-waiting first, so ten at a time can never starve one.
+      orderBy: [{ chatNextPollAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
       take: 10,
     });
     let polled = 0;
     for (const row of rows) {
-      if (!(await this.realtime.isWatched(row.id))) continue;
-      if (!(await this.quota.fits(UNITS.chatList))) break;
+      if (!(await this.realtime.isWatched(row.id))) {
+        // Nobody has it open: look again after the floor, behind the others.
+        await this.prisma.liveSession.update({ where: { id: row.id }, data: { chatNextPollAt: new Date(now.getTime() + CHAT_POLL_FLOOR_MS) } });
+        continue;
+      }
+      if (!(await this.quota.reserve(UNITS.chatList))) break;
       try {
         await this.pollOne(row, now);
         polled += 1;
@@ -310,8 +340,8 @@ export class LiveChatService {
   }
 
   private async pollOne(row: LiveSession, now: Date): Promise<void> {
+    // The 5 units were reserved by `pollDue` before this call.
     const page = await this.connection.withAccess((token) => this.google.chatMessages(token, row.liveChatId!, row.chatPageToken));
-    await this.quota.spend(UNITS.chatList);
 
     const incoming = (page.items ?? []).filter(
       (item) => item.snippet?.type === 'textMessageEvent' && (item.snippet.textMessageDetails?.messageText ?? item.snippet.displayMessage),
@@ -359,7 +389,7 @@ export class LiveChatService {
    * Slow mode for the WHOLE broadcast: at most `ROOM_PER_SECOND` student
    * messages a second, whoever sends them. 2,000 students each inside their
    * own cooldown are still 500 messages a second, and every one is a row plus
-   * a fan-out to every open stream on the VPS the three stacks share. The
+   * a fan-out to every open stream on the VPS the stacks share. The
    * teacher is never held by it. A Redis that cannot count lets the message
    * through — the same Redis carries the fan-out, so nothing spreads anyway.
    */
@@ -380,10 +410,9 @@ export class LiveChatService {
   /** Copy one of our messages to the YouTube chat, if it is live and 20 units fit. */
   private async toYoutube(row: LiveSession, message: ChatRow, text: string): Promise<boolean> {
     if (row.status !== 'live' || !row.liveChatId) return false;
-    if (!(await this.quota.fits(UNITS.chatInsert))) return false;
+    if (!(await this.quota.reserve(UNITS.chatInsert))) return false;
     try {
       const posted = await this.connection.withAccess((token) => this.google.insertChatMessage(token, row.liveChatId!, text.slice(0, 200)));
-      await this.quota.spend(UNITS.chatInsert);
       if (posted?.id) await this.prisma.liveChatMessage.update({ where: { id: message.id }, data: { youtubeMessageId: posted.id } });
       return true;
     } catch (error) {
@@ -409,7 +438,7 @@ export class LiveChatService {
     return message;
   }
 
-  private toAdmin(message: ChatRow, row: Pick<LiveSession, 'mutedUserIds'>): LiveChatAdminMessage {
+  private toAdmin(message: ChatRow, row: Pick<LiveSession, 'mutedUserIds' | 'youtubeBannedChannels'>): LiveChatAdminMessage {
     return {
       id: message.id,
       source: message.source as LiveChatAdminMessage['source'],
@@ -419,7 +448,10 @@ export class LiveChatService {
       createdAt: message.createdAt.toISOString(),
       mine: false,
       userId: message.userId,
-      muted: message.userId !== null && row.mutedUserIds.includes(message.userId),
+      muted:
+        message.userId !== null
+          ? row.mutedUserIds.includes(message.userId)
+          : message.source === 'youtube' && message.youtubeAuthorChannel !== null && row.youtubeBannedChannels.includes(message.youtubeAuthorChannel),
       sentToYoutube: message.source !== 'youtube' && message.youtubeMessageId !== null,
     };
   }

@@ -219,6 +219,13 @@ export class LiveAdminChatController {
     await this.chat.unmute(id, body.userId);
   }
 
+  /** Every student muted on this broadcast, in one statement — never N racing calls. */
+  @RequirePermission('social:publish')
+  @Post('chat/unmute-all')
+  unmuteAll(@Param('id', ParseUUIDPipe) id: string): Promise<{ unmuted: number }> {
+    return this.chat.unmuteAll(id);
+  }
+
   @RequirePermission('social:publish')
   @Delete('chat/:messageId')
   @HttpCode(204)

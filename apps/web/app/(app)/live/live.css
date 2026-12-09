@@ -44,7 +44,7 @@
   background: color-mix(in oklab, var(--viz-2) 18%, var(--n-1));
 }
 .live-watch__badge--live {
-  color: #fff;
+  color: var(--ink-fg);
   background: var(--viz-4);
 }
 .live-watch__player {
@@ -84,7 +84,7 @@
   inline-size: 0.5rem;
   block-size: 0.5rem;
   border-radius: 999px;
-  background: #fff;
+  background: var(--ink-fg);
   animation: live-dot 1.4s ease-in-out infinite;
 }
 @keyframes live-dot {

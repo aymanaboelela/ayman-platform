@@ -199,6 +199,10 @@ export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin
           ))}
         </div>
         {privacy === 'public' ? <p className="live-note live-note--warn">{t.privacyWarning}</p> : null}
+        {privacy === 'private' ? <p className="live-note live-note--warn">{t.privateWarning}</p> : null}
+        {ended && initial.privacyAfterEnd === 'private' && initial.privacy !== 'private' ? (
+          <p className="live-muted live-small">{t.privateAfterEndWaits}</p>
+        ) : null}
         {session.shareUrl ? (
           <p className="live-share">
             <span className="live-field__label">{t.shareLink}</span>
@@ -261,6 +265,7 @@ export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin
             </select>
           </label>
         ) : null}
+        {!ended && privacyAfterEnd === 'private' ? <p className="live-note live-note--warn">{t.privateWarning}</p> : null}
       </fieldset>
 
       <fieldset className="live-field">

@@ -160,7 +160,11 @@ export const LiveChatPostSchema = z.object({ body: z.string().trim().min(1).max(
 export type LiveChatPost = z.infer<typeof LiveChatPostSchema>;
 
 export const LiveTeacherChatPostSchema = z
-  .object({ body: z.string().trim().min(1).max(LIVE_CHAT_MAX), toYoutube: z.boolean().default(false) })
+  .object({
+    body: z.string().trim().min(1).max(LIVE_CHAT_MAX),
+    /** Ticked or unticked, it wins; left out = the broadcast's «ردودي تتبعت ليوتيوب» setting. */
+    toYoutube: z.boolean().optional(),
+  })
   .strict();
 export type LiveTeacherChatPost = z.infer<typeof LiveTeacherChatPostSchema>;
 

@@ -24,6 +24,9 @@ export function liveErrorText(status: number | null, payload: unknown): string {
   if (body.code === 'youtube_quota') return e.quota;
   if (body.code === 'live_locked_setting') return e.lockedSetting;
   if (body.code === 'live_quota') return e.quotaChat;
+  if (body.code === 'live_private_no_mirror') return e.privateNoMirror;
+  if (body.code === 'live_private_wait_copy') return e.privateWaitCopy;
+  if (body.code === 'live_chat_already_muted') return e.alreadyMuted;
   if (body.code === 'youtube' && message) return e.youtube(message);
   if (status === 429) return e.throttled;
   return e.generic;

@@ -43,6 +43,7 @@ import {
   type RawBroadcast,
   type RawStream,
   type RawVideo,
+  type BroadcastPatch,
 } from '../youtube-studio/youtube-api.client';
 import { YoutubeConnectionService, YoutubeNotConnectedException } from '../youtube-studio/youtube-connection.service';
 import { LiveChatRealtime } from './live-chat-realtime';
@@ -379,6 +380,17 @@ export class LiveService {
       }
     }
 
+    // «خاص» hides the video from the embed AND from the mirror's download, so
+    // students could watch it only from our R2 copy: allowed once that copy
+    // is ready, and as «بعد ما يخلص» only on a stack that makes one.
+    if (input.privacy === 'private' && changed('privacy', row.privacy)) {
+      if (!this.mirror.enabled) throw this.privateRefused('live_private_no_mirror');
+      if (row.status !== 'ended' || row.mirrorStatus !== 'ready') throw this.privateRefused('live_private_wait_copy');
+    }
+    if (input.privacyAfterEnd === 'private' && changed('privacyAfterEnd', row.privacyAfterEnd) && !this.mirror.enabled) {
+      throw this.privateRefused('live_private_no_mirror');
+    }
+
     const title = input.title?.trim() ?? row.title;
     const description = input.description ?? row.description;
     const scheduled =
@@ -394,34 +406,31 @@ export class LiveService {
       changed('enableDvr', row.enableDvr) || changed('autoStop', row.autoStop) || changed('latency', row.latency) || changed('autoStart', row.autoStart);
 
     if (snippetChanged || statusChanged || contentChanged) {
-      await this.call((token) =>
-        this.google.updateBroadcast(token, {
-          id: row.broadcastId,
-          ...(snippetChanged || statusChanged || contentChanged
-            ? {
-                snippet: {
-                  title,
-                  description,
-                  // Always required on update; a broadcast already on air keeps its own.
-                  scheduledStartTime: (preLive ? (scheduled ?? new Date()) : (row.scheduledStartAt ?? row.startedAt ?? row.createdAt)).toISOString(),
-                },
-              }
-            : {}),
-          ...(statusChanged ? { status: { privacyStatus: input.privacy! } } : {}),
-          ...(contentChanged
-            ? {
-                contentDetails: {
-                  enableDvr: input.enableDvr ?? row.enableDvr,
-                  enableAutoStop: input.autoStop ?? row.autoStop,
-                  enableEmbed: true as const,
-                  monitorStream: { enableMonitorStream: false as const },
-                  ...(preLive ? { enableAutoStart: input.autoStart ?? row.autoStart, latencyPreference: input.latency ?? row.latency } : {}),
-                },
-              }
-            : {}),
-        }),
-      );
-      await this.quota.spend(UNITS.broadcastUpdate);
+      await this.writeBroadcast(row, {
+        ...(snippetChanged
+          ? {
+              // Only what moved: the rest of the snippet stays as YouTube has it.
+              snippet: {
+                ...(changed('title', row.title) ? { title } : {}),
+                ...(changed('description', row.description) ? { description } : {}),
+                ...(preLive && changed('scheduledStartAt', row.scheduledStartAt?.toISOString() ?? null)
+                  ? { scheduledStartTime: (scheduled ?? new Date()).toISOString() }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(statusChanged ? { privacy: input.privacy! } : {}),
+        ...(contentChanged
+          ? {
+              content: {
+                ...(input.enableDvr !== undefined ? { enableDvr: input.enableDvr } : {}),
+                ...(input.autoStop !== undefined ? { enableAutoStop: input.autoStop } : {}),
+                ...(preLive && input.autoStart !== undefined ? { enableAutoStart: input.autoStart } : {}),
+                ...(preLive && input.latency !== undefined ? { latencyPreference: input.latency } : {}),
+              },
+            }
+          : {}),
+      });
     }
 
     if (changed('categoryId', row.categoryId) || changed('tags', row.tags) || changed('title', row.title) || changed('description', row.description)) {
@@ -760,6 +769,7 @@ export class LiveService {
         concurrentViewers: null,
         signal: null,
         mutedUserIds: [],
+        youtubeBannedChannels: [],
         chatPageToken: null,
         chatNextPollAt: null,
       },
@@ -821,12 +831,13 @@ export class LiveService {
       data.signal = null;
       // The recording goes to the R2 copy — see `VideoMirrorService.step`.
       data.mirrorStatus = this.mirror.enabled ? 'pending' : 'disabled';
-      // «بعد ما يخلص خليه…» — one status update (1 unit), best effort.
-      if (row.privacyAfterEnd && row.privacyAfterEnd !== row.privacy) {
+      // «بعد ما يخلص خليه…» — best effort. «خاص» waits for the R2 copy
+      // (`applyDeferredPrivacy`): made private now, the mirror could not
+      // download it and the embed would stop for every student.
+      if (row.privacyAfterEnd && row.privacyAfterEnd !== row.privacy && row.privacyAfterEnd !== 'private') {
         const to = row.privacyAfterEnd;
         try {
-          await this.call((token) => this.google.updateBroadcast(token, { id: row.broadcastId, status: { privacyStatus: to } }));
-          await this.quota.spend(UNITS.broadcastUpdate);
+          await this.writeBroadcast(row, { privacy: to });
           data.privacy = to;
         } catch (error) {
           data.lastError = `privacy after end: ${error instanceof Error ? error.message.slice(0, 160) : 'unknown'}`;
@@ -995,6 +1006,88 @@ export class LiveService {
   }
 
   /** One Google call through the channel's grant, with YouTube's refusal made readable. */
+  /**
+   * «بعد ما يخلص خليه خاص», applied once the recording's R2 copy is ready —
+   * from then on the platform plays the copy, so hiding the YouTube video
+   * costs the students nothing. Run by `LiveSweeper` every minute.
+   */
+  async applyDeferredPrivacy(): Promise<number> {
+    const due = await this.prisma.liveSession.findMany({
+      where: { status: 'ended', privacyAfterEnd: 'private', privacy: { not: 'private' }, mirrorStatus: 'ready' },
+      take: 10,
+    });
+    let applied = 0;
+    for (const row of due) {
+      try {
+        await this.writeBroadcast(row, { privacy: 'private' });
+        await this.prisma.liveSession.update({ where: { id: row.id }, data: { privacy: 'private' } });
+        applied += 1;
+      } catch (error) {
+        this.logger.warn(`live ${row.id}: private after end failed: ${error instanceof Error ? error.message : 'unknown'}`);
+      }
+    }
+    return applied;
+  }
+
+  /**
+   * `liveBroadcasts.update` without wiping anything: read the broadcast
+   * (1 unit), merge the change over what YouTube has — including edits made
+   * in Studio — and send each touched part WHOLE (1 unit). Output-only fields
+   * are dropped; `enableEmbed` is always true.
+   */
+  private async writeBroadcast(
+    row: LiveSession,
+    change: {
+      snippet?: { title?: string; description?: string; scheduledStartTime?: string };
+      privacy?: string;
+      content?: Partial<Omit<NonNullable<BroadcastPatch['contentDetails']>, 'enableEmbed' | 'monitorStream'>>;
+    },
+  ): Promise<void> {
+    await this.call(async (token) => {
+      const [current] = await this.google.broadcasts(token, [row.broadcastId]);
+      if (!current) throw new HttpException({ statusCode: 404, message: 'the broadcast is gone from YouTube', code: 'youtube' }, 404);
+      const patch: BroadcastPatch = { id: row.broadcastId };
+      if (change.snippet) {
+        const snippet = current.snippet ?? {};
+        patch.snippet = {
+          title: change.snippet.title ?? snippet.title ?? row.title,
+          description: change.snippet.description ?? snippet.description ?? row.description,
+          scheduledStartTime:
+            change.snippet.scheduledStartTime ??
+            snippet.scheduledStartTime ??
+            (row.scheduledStartAt ?? row.startedAt ?? row.createdAt).toISOString(),
+          ...(snippet.scheduledEndTime ? { scheduledEndTime: snippet.scheduledEndTime } : {}),
+        };
+      }
+      if (change.privacy) patch.status = { privacyStatus: change.privacy };
+      if (change.content) {
+        const { boundStreamId: _bound, boundStreamLastUpdateTimeMs: _at, monitorStream, enableEmbed: _embed, ...kept } = current.contentDetails ?? {};
+        // The old boolean and the preference must agree; the new choice wins.
+        if (change.content.latencyPreference !== undefined) delete kept.enableLowLatency;
+        patch.contentDetails = {
+          ...kept,
+          ...change.content,
+          monitorStream: {
+            enableMonitorStream: monitorStream?.enableMonitorStream ?? false,
+            ...(monitorStream?.broadcastStreamDelayMs !== undefined ? { broadcastStreamDelayMs: monitorStream.broadcastStreamDelayMs } : {}),
+          },
+          enableEmbed: true,
+        };
+      }
+      await this.google.updateBroadcast(token, patch);
+    });
+    await this.quota.spend(UNITS.broadcastUpdate);
+  }
+
+  private privateRefused(code: 'live_private_no_mirror' | 'live_private_wait_copy'): HttpException {
+    return new HttpException({ statusCode: 409, message: 'private would hide the recording from students', code }, 409);
+  }
+
+  /** A YouTube call with the same readable refusals as the screens get (`youtube_quota`, `live_not_enabled`, Google's sentence). */
+  async callYoutube<T>(work: (token: string) => Promise<T>): Promise<T> {
+    return this.call(work);
+  }
+
   private async call<T>(work: (token: string) => Promise<T>): Promise<T> {
     try {
       return await this.connection.withAccess(work);

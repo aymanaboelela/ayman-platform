@@ -932,6 +932,14 @@ export function checkTenantEnv(env, options = {}) {
     );
   }
 
+  // Optional: «البث المباشر»'s daily share of the YouTube project's units.
+  // `env.ts` refuses anything but a whole number 0–10,000, so the API would
+  // not start (and Traefik would 404 the whole domain).
+  const liveUnits = get(env, 'LIVE_YOUTUBE_DAILY_UNITS');
+  if (liveUnits !== '' && (!/^\d+$/.test(liveUnits) || Number(liveUnits) > 10_000)) {
+    fail('LIVE_YOUTUBE_DAILY_UNITS must be a whole number 0–10000, or left out — the API refuses to start otherwise.');
+  }
+
   // ── Things that work but will be regretted ─────────────────────────────
   if (get(env, 'TENANT_DISPLAY_NAME') === '') {
     warn('TENANT_DISPLAY_NAME is empty — the first landing page will say «المنصة التعليمية».');

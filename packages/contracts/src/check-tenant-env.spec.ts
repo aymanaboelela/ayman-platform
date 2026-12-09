@@ -704,6 +704,14 @@ describe('checkTenantEnv', () => {
     });
   });
 
+  it('takes LIVE_YOUTUBE_DAILY_UNITS as optional, and refuses what env.ts would refuse', () => {
+    expect(check({ LIVE_YOUTUBE_DAILY_UNITS: undefined }).errors).toEqual([]);
+    expect(check({ LIVE_YOUTUBE_DAILY_UNITS: '' }).errors).toEqual([]);
+    expect(check({ LIVE_YOUTUBE_DAILY_UNITS: '6000' }).errors).toEqual([]);
+    expect(check({ LIVE_YOUTUBE_DAILY_UNITS: 'lots' }).errors.join(' ')).toContain('LIVE_YOUTUBE_DAILY_UNITS');
+    expect(check({ LIVE_YOUTUBE_DAILY_UNITS: '20000' }).errors.join(' ')).toContain('LIVE_YOUTUBE_DAILY_UNITS');
+  });
+
   it('does not leak state between runs', () => {
     // `errors`/`warnings` are module-level arrays that each call resets. If the
     // reset ever regresses, every later check inherits the first one's result —

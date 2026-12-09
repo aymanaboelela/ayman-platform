@@ -1,11 +1,12 @@
 import { ForbiddenException, HttpException } from '@nestjs/common';
 import type { AuditService } from '../../audit/audit.service';
 import type { PrismaService } from '../../prisma/prisma.service';
-import { YoutubeApiClient } from '../youtube-studio/youtube-api.client';
+import { YoutubeApiClient, YoutubeApiError } from '../youtube-studio/youtube-api.client';
 import type { YoutubeConnectionService } from '../youtube-studio/youtube-connection.service';
 import type { LiveChatRealtime } from './live-chat-realtime';
 import { CHAT_POLL_FLOOR_MS, LiveChatService, ROOM_PER_SECOND, frameForStudent, shortName } from './live-chat.service';
 import type { LiveService } from './live.service';
+import { LIVE_DAILY_UNITS_DEFAULT, liveDailyUnits } from './live-quota';
 
 const LIVE = '11111111-1111-4111-8111-111111111111';
 const STUDENT = { id: 'student-1', role: 'student', name: 'سارة أحمد علي' };
@@ -36,6 +37,7 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
     status: 'live',
     chatEnabled: true,
     mutedUserIds: [] as string[],
+    youtubeBannedChannels: [] as string[],
     liveChatId: 'chat-1',
     youtubeChatIn: true,
     teacherToYoutube: false,
@@ -47,6 +49,21 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
   const messages = new Map<string, Record<string, unknown>>();
   let seq = 0;
   const prisma = {
+    // The mute statements, applied to the fake row the way Postgres would.
+    $executeRaw: jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?');
+      const list = (column: 'mutedUserIds' | 'youtubeBannedChannels') => session[column] as string[];
+      if (sql.includes('muted_user_ids = array_append')) {
+        if (!list('mutedUserIds').includes(values[0] as string)) session.mutedUserIds = [...list('mutedUserIds'), values[0]];
+      } else if (sql.includes('muted_user_ids = array_remove')) {
+        session.mutedUserIds = list('mutedUserIds').filter((id) => id !== values[0]);
+      } else if (sql.includes("muted_user_ids = '{}'")) {
+        session.mutedUserIds = [];
+      } else if (sql.includes('youtube_banned_channels = array_append')) {
+        if (!list('youtubeBannedChannels').includes(values[0] as string)) session.youtubeBannedChannels = [...list('youtubeBannedChannels'), values[0]];
+      }
+      return 1;
+    }),
     liveSession: {
       findMany: jest.fn(async () => [session]),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => Object.assign(session, data)),
@@ -55,7 +72,7 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         if (data.youtubeMessageId && [...messages.values()].some((m) => m.youtubeMessageId === data.youtubeMessageId)) throw new Error('unique');
         seq += 1;
-        const row = { id: `0000000${seq}-0000-4000-8000-000000000000`, pinned: false, deletedAt: null, youtubeMessageId: null, youtubeAuthorChannel: null, createdAt: new Date(), ...data };
+        const row = { id: `0000000${seq}-0000-4000-8000-000000000000`, userId: null, pinned: false, deletedAt: null, youtubeMessageId: null, youtubeAuthorChannel: null, createdAt: new Date(), ...data };
         messages.set(row.id, row);
         return row;
       }),
@@ -81,7 +98,7 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
     }),
     get: jest.fn(async (key: string) => {
       if (options.redisDown) throw new Error('ECONNREFUSED');
-      return key.startsWith('live:quota:') ? String(options.spent ?? 0) : store.get(key) ?? null;
+      return store.get(key) ?? (key.startsWith('live:quota:') ? String(options.spent ?? 0) : null);
     }),
     multi: jest.fn(() => {
       let key = '';
@@ -96,11 +113,34 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
       };
       return chain;
     }),
-    incrby: jest.fn(async () => 1),
+    incrby: jest.fn(async (key: string, units: number) => {
+      if (options.redisDown) throw new Error('ECONNREFUSED');
+      const next = Number(store.get(key) ?? (key.startsWith('live:quota:') ? options.spent ?? 0 : 0)) + units;
+      store.set(key, String(next));
+      return next;
+    }),
+    decrby: jest.fn(async (key: string, units: number) => {
+      const next = Number(store.get(key) ?? 0) - units;
+      store.set(key, String(next));
+      return next;
+    }),
     expire: jest.fn(async () => 1),
   };
+  const connection = { withAccess: jest.fn(async <T>(work: (token: string) => Promise<T>) => work('tok')) };
   const live = {
-    findForChat: jest.fn(async () => session),
+    // `LiveService.callYoutube`'s mapping, the part these tests lean on.
+    callYoutube: jest.fn(async <T>(work: (token: string) => Promise<T>) => {
+      try {
+        return await connection.withAccess(work);
+      } catch (error) {
+        if (error instanceof YoutubeApiError && error.quotaExceeded) {
+          throw new HttpException({ statusCode: 429, message: error.message, code: 'youtube_quota' }, 429);
+        }
+        throw error;
+      }
+    }),
+    // A snapshot, like Prisma — a later statement must not change a row already read.
+    findForChat: jest.fn(async () => ({ ...session })),
     assertCanWatch: jest.fn(async () => {
       if (options.canWatch === false) throw new ForbiddenException({ code: 'live_not_allowed' });
     }),
@@ -110,7 +150,7 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
     isWatched: jest.fn(async () => options.watched ?? true),
     markWatching: jest.fn(async () => undefined),
   };
-  const connection = { withAccess: jest.fn(async <T>(work: (token: string) => Promise<T>) => work('tok')) };
+
   const audit = { record: jest.fn(async () => ({})) };
   const { fetchFn, calls } = scriptedFetch(options.routes ?? []);
   const service = new LiveChatService(
@@ -122,7 +162,8 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
     realtime as unknown as LiveChatRealtime,
     redis as never,
   );
-  return { service, session, messages, calls, realtime, redis, prisma, live };
+  const quotaSpent = () => Number([...store.entries()].find(([key]) => key.startsWith('live:quota:2'))?.[1] ?? options.spent ?? 0);
+  return { service, session, messages, calls, realtime, redis, prisma, live, quotaSpent };
 }
 
 describe('shortName', () => {
@@ -199,7 +240,7 @@ describe('LiveChatService — teacher', () => {
   });
 
   it('keeps a reply on the platform when today’s cap is reached', async () => {
-    const k = kit({ spent: 3_000, routes: [[/^POST \/youtube\/v3\/liveChat\/messages$/, () => ({ json: { id: 'yt-1' } })]] });
+    const k = kit({ spent: 6_000, routes: [[/^POST \/youtube\/v3\/liveChat\/messages$/, () => ({ json: { id: 'yt-1' } })]] });
     const message = await k.service.postAsTeacher(LIVE, 'teacher-1', 'أهلًا', true);
     expect(message.sentToYoutube).toBe(false);
     expect(k.calls).toHaveLength(0);
@@ -211,7 +252,7 @@ describe('LiveChatService — teacher', () => {
     await k.service.muteAuthor(LIVE, row.id as string);
     expect(k.calls[0]!.body).toMatchObject({ snippet: { type: 'temporary', bannedUserDetails: { channelId: 'UCviewer' } } });
 
-    const capped = kit({ spent: 2_900 });
+    const capped = kit({ spent: 5_900 });
     const other = await capped.prisma.liveChatMessage.create({ data: { liveId: LIVE, source: 'youtube', authorName: 'x', body: 'y', youtubeAuthorChannel: 'UCviewer' } });
     const error = await capped.service.muteAuthor(LIVE, other.id as string).catch((caught: unknown) => caught);
     expect((error as HttpException).getStatus()).toBe(429);
@@ -223,6 +264,62 @@ describe('LiveChatService — teacher', () => {
     await k.service.muteAuthor(LIVE, posted.id);
     expect(k.session.mutedUserIds).toEqual([STUDENT.id]);
     expect(k.calls).toHaveLength(0);
+  });
+
+  it('an unticked «كمان على يوتيوب» wins over the broadcast setting; left out, the setting decides', async () => {
+    const routes: [RegExp, Handler][] = [[/^POST \/youtube\/v3\/liveChat\/messages$/, () => ({ json: { id: 'yt-9' } })]];
+    const unticked = kit({ session: { teacherToYoutube: true }, routes });
+    expect((await unticked.service.postAsTeacher(LIVE, 'teacher-1', 'أهلًا', false)).sentToYoutube).toBe(false);
+    expect(unticked.calls).toHaveLength(0);
+
+    const fallback = kit({ session: { teacherToYoutube: true }, routes });
+    expect((await fallback.service.postAsTeacher(LIVE, 'teacher-1', 'أهلًا')).sentToYoutube).toBe(true);
+  });
+
+  it('mutes in one statement each, so mutes at once never overwrite each other; «إلغاء كتم الكل» is one call', async () => {
+    const k = kit();
+    const one = await k.service.postAsStudent({ ...STUDENT, id: 'student-a' }, LIVE, 'x');
+    const two = await k.service.postAsStudent({ ...STUDENT, id: 'student-b' }, LIVE, 'y');
+    await Promise.all([k.service.muteAuthor(LIVE, one.id), k.service.muteAuthor(LIVE, two.id)]);
+    expect(k.session.mutedUserIds).toEqual(['student-a', 'student-b']);
+    // Never a read-modify-write of the whole list.
+    expect(k.prisma.liveSession.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ mutedUserIds: expect.anything() }) }));
+
+    expect(await k.service.unmuteAll(LIVE)).toEqual({ unmuted: 2 });
+    expect(k.session.mutedUserIds).toEqual([]);
+  });
+
+  it('remembers a YouTube mute: shown as «مكتوم», and a second press is refused, not paid again', async () => {
+    const k = kit({ routes: [[/^POST \/youtube\/v3\/liveChat\/bans$/, () => ({ json: {} })]] });
+    const row = await k.prisma.liveChatMessage.create({ data: { liveId: LIVE, source: 'youtube', authorName: 'x', body: 'y', youtubeAuthorChannel: 'UCviewer' } });
+    await k.service.muteAuthor(LIVE, row.id as string);
+    expect(k.session.youtubeBannedChannels).toEqual(['UCviewer']);
+    k.prisma.liveChatMessage.findMany.mockResolvedValueOnce([...k.messages.values()] as never);
+    expect((await k.service.adminHistory(LIVE)).messages[0]).toMatchObject({ muted: true });
+
+    const again = await k.service.muteAuthor(LIVE, row.id as string).catch((caught: unknown) => caught);
+    expect((again as HttpException).getResponse()).toMatchObject({ code: 'live_chat_already_muted' });
+    expect(k.calls.filter((call) => call.url.pathname.endsWith('/bans'))).toHaveLength(1);
+    expect(k.quotaSpent()).toBe(200);
+  });
+
+  it('turns YouTube’s own refusal of a mute into a readable answer', async () => {
+    const k = kit({ routes: [[/^POST \/youtube\/v3\/liveChat\/bans$/, () => ({ status: 403, json: { error: { message: 'quota', errors: [{ reason: 'quotaExceeded' }] } } })]] });
+    const row = await k.prisma.liveChatMessage.create({ data: { liveId: LIVE, source: 'youtube', authorName: 'x', body: 'y', youtubeAuthorChannel: 'UCviewer' } });
+    const error = await k.service.muteAuthor(LIVE, row.id as string).catch((caught: unknown) => caught);
+    expect((error as HttpException).getResponse()).toMatchObject({ code: 'youtube_quota' });
+    expect(k.session.youtubeBannedChannels).toEqual([]);
+  });
+
+  it('reserves units BEFORE the call: a failed call still counts, a reservation past the cap is handed back', async () => {
+    const failing = kit({ routes: [[/^POST \/youtube\/v3\/liveChat\/messages$/, () => ({ status: 500, json: { error: { message: 'boom' } } })]] });
+    await failing.service.postAsTeacher(LIVE, 'teacher-1', 'أهلًا', true);
+    expect(failing.quotaSpent()).toBe(20); // Google charges a failed call too
+
+    const edge = kit({ spent: 5_990, routes: [[/^POST \/youtube\/v3\/liveChat\/messages$/, () => ({ json: { id: 'yt-1' } })]] });
+    expect((await edge.service.postAsTeacher(LIVE, 'teacher-1', 'أهلًا', true)).sentToYoutube).toBe(false);
+    expect(edge.calls).toHaveLength(0);
+    expect(edge.quotaSpent()).toBe(5_990);
   });
 
   it('exports CSV with a BOM so Excel reads the Arabic', async () => {
@@ -280,6 +377,15 @@ describe('LiveChatService — the YouTube bridge', () => {
     expect(k.calls).toHaveLength(0);
   });
 
+  it('polls the longest-waiting first, and moves an unwatched broadcast behind the others', async () => {
+    const k = kit({ watched: false, routes: [[/^GET \/youtube\/v3\/liveChat\/messages$/, () => page([])]] });
+    const now = Date.now();
+    await k.service.pollDue(new Date(now));
+    const query = (k.prisma.liveSession.findMany.mock.calls[0] as unknown as [{ orderBy: unknown }])[0];
+    expect(query.orderBy).toEqual([{ chatNextPollAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }]);
+    expect((k.session.chatNextPollAt as Date).getTime()).toBe(now + CHAT_POLL_FLOOR_MS);
+  });
+
   it('does not poll when nobody has the chat open', async () => {
     const k = kit({ watched: false, routes: [[/^GET \/youtube\/v3\/liveChat\/messages$/, () => page([])]] });
     expect(await k.service.pollDue()).toBe(0);
@@ -287,8 +393,19 @@ describe('LiveChatService — the YouTube bridge', () => {
   });
 
   it('stops polling once today’s cap is spent', async () => {
-    const k = kit({ spent: 2_998, routes: [[/^GET \/youtube\/v3\/liveChat\/messages$/, () => page([])]] });
+    const k = kit({ spent: 5_998, routes: [[/^GET \/youtube\/v3\/liveChat\/messages$/, () => page([])]] });
     expect(await k.service.pollDue()).toBe(0);
     expect(k.calls).toHaveLength(0);
+  });
+});
+
+describe('the live quota cap', () => {
+  it('is 6,000 by default on every stack, and LIVE_YOUTUBE_DAILY_UNITS moves it', () => {
+    expect(liveDailyUnits(undefined)).toBe(LIVE_DAILY_UNITS_DEFAULT);
+    expect(LIVE_DAILY_UNITS_DEFAULT).toBe(6_000);
+    expect(liveDailyUnits('')).toBe(6_000);
+    expect(liveDailyUnits('2500')).toBe(2_500);
+    expect(liveDailyUnits('99999')).toBe(10_000);
+    expect(liveDailyUnits('nope')).toBe(6_000);
   });
 });

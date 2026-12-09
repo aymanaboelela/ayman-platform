@@ -8015,6 +8015,8 @@ model LiveSession {
   chatNextPollAt      DateTime?         @map("chat_next_poll_at") @db.Timestamptz(3)
   /// Platform accounts muted for THIS broadcast's chat.
   mutedUserIds        String[]          @default([]) @map("muted_user_ids")
+  /// YouTube channels the teacher muted (a temporary `liveChatBans` ban, 200 units) — so the button says «مكتوم» and is never paid twice.
+  youtubeBannedChannels String[]        @default([]) @map("youtube_banned_channels")
 
   chatMessages LiveChatMessage[]
 

@@ -67,7 +67,7 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
   });
 }
 
-function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, Handler][]; lessonUses?: number } = {}) {
+function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, Handler][]; lessonUses?: number; mirrorEnabled?: boolean } = {}) {
   const sessions = new Map<string, Row>();
   let seq = 0;
   const notifications: { userId: string; kind: string; payload: unknown }[] = [];
@@ -160,7 +160,7 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
   const audit = { record: jest.fn(async () => ({ id: 1n, prevHash: null, hash: 'h' })) };
   const announce = { announceAll: jest.fn(async () => undefined) };
   const storage = { deletePrefix: jest.fn(async () => undefined) };
-  const mirror = { publicUrl: 'https://vtest.example', enabled: true, objectStorage: storage };
+  const mirror = { publicUrl: 'https://vtest.example', enabled: options.mirrorEnabled ?? true, objectStorage: storage };
   const store = new Map<string, string>();
   const redis = {
     get: jest.fn(async (key: string) => store.get(key) ?? null),
@@ -528,10 +528,45 @@ describe('LiveService — review fixes', () => {
 });
 
 describe('LiveService — settings (phase 2)', () => {
+  /** What YouTube holds — including choices made in Studio that a blind update would wipe. */
+  const ON_YOUTUBE = {
+    id: 'bcast111111',
+    snippet: { title: 'من استوديو', description: 'وصف من الاستوديو', scheduledStartTime: '2026-12-10T18:00:00Z', scheduledEndTime: '2026-12-10T20:00:00Z', liveChatId: 'chat-1' },
+    status: { lifeCycleStatus: 'ready', privacyStatus: 'unlisted' },
+    contentDetails: {
+      boundStreamId: 'stream-1',
+      boundStreamLastUpdateTimeMs: '2026-12-10T17:00:00Z',
+      monitorStream: { enableMonitorStream: false, broadcastStreamDelayMs: 0, embedHtml: '<iframe>' },
+      enableEmbed: true,
+      enableDvr: true,
+      recordFromStart: true,
+      enableClosedCaptions: true,
+      closedCaptionsType: 'closedCaptionsHttpPost',
+      latencyPreference: 'low',
+      enableLowLatency: true,
+      enableAutoStart: false,
+      enableAutoStop: true,
+      projection: 'rectangular',
+    },
+  };
   const UPDATE_ROUTES: [RegExp, Handler][] = [
     ...CREATE_ROUTES,
+    [/^GET \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { items: [ON_YOUTUBE] } })],
     [/^PUT \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { id: 'bcast111111' } })],
     [/^POST \/upload\/youtube\/v3\/thumbnails\/set$/, () => ({ json: {} })],
+  ];
+  /** The status look sees the broadcast complete; the merge-read gets the full broadcast. */
+  const ENDING_ROUTES = (): [RegExp, Handler][] => [
+    [
+      /^GET \/youtube\/v3\/liveBroadcasts$/,
+      (call) =>
+        call.url.searchParams.get('id') === 'bcast111111'
+          ? { json: { items: [{ ...ON_YOUTUBE, status: { lifeCycleStatus: 'complete', privacyStatus: 'unlisted' } }] } }
+          : undefined,
+    ],
+    [/^GET \/youtube\/v3\/liveStreams$/, () => ({ json: { items: [] } })],
+    [/^DELETE \/youtube\/v3\/liveStreams$/, () => ({ status: 204 })],
+    ...UPDATE_ROUTES,
   ];
 
   it('files a new broadcast under «Education», keeping the video’s other snippet fields', async () => {
@@ -551,6 +586,7 @@ describe('LiveService — settings (phase 2)', () => {
 
     const sent = k.calls.slice(before).filter((call) => call.method === 'PUT');
     expect(sent).toHaveLength(1);
+    expect(sent[0]!.url.searchParams.get('part')).toBe('status,contentDetails');
     expect(sent[0]!.url.pathname).toBe('/youtube/v3/liveBroadcasts');
     expect(sent[0]!.body).toMatchObject({
       status: { privacyStatus: 'public' },
@@ -589,17 +625,75 @@ describe('LiveService — settings (phase 2)', () => {
   });
 
   it('switches the recording’s privacy at the end when asked', async () => {
-    const k = kit({
-      routes: [
-        ...UPDATE_ROUTES,
-        [/^GET \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { items: [{ id: 'bcast111111', status: { lifeCycleStatus: 'complete' } }] } })],
-        [/^GET \/youtube\/v3\/liveStreams$/, () => ({ json: { items: [] } })],
-        [/^DELETE \/youtube\/v3\/liveStreams$/, () => ({ status: 204 })],
-      ],
+    const k = kit({ routes: ENDING_ROUTES() });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, privacyAfterEnd: 'public' });
+    await k.service.refreshDue([...k.sessions.values()] as never, 0);
+    expect(k.sessions.get(created.id)!.privacy).toBe('public');
+  });
+
+  it('merges a change over what YouTube holds and sends each touched part WHOLE — Studio edits survive', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    await k.service.updateSettings(created.id, { enableDvr: false, title: 'عنوان جديد' });
+
+    const read = k.calls.slice(before).find((call) => call.method === 'GET' && call.url.pathname === '/youtube/v3/liveBroadcasts');
+    expect(read?.url.searchParams.get('part')).toBe('snippet,status,contentDetails');
+    const put = k.calls.slice(before).find((call) => call.method === 'PUT' && call.url.pathname === '/youtube/v3/liveBroadcasts')!;
+    expect(put.url.searchParams.get('part')).toBe('snippet,contentDetails');
+    expect(put.body).toEqual({
+      id: 'bcast111111',
+      snippet: {
+        title: 'عنوان جديد',
+        description: 'وصف من الاستوديو',
+        scheduledStartTime: '2026-12-10T18:00:00Z',
+        scheduledEndTime: '2026-12-10T20:00:00Z',
+      },
+      contentDetails: {
+        monitorStream: { enableMonitorStream: false, broadcastStreamDelayMs: 0 },
+        enableEmbed: true,
+        enableDvr: false,
+        recordFromStart: true,
+        enableClosedCaptions: true,
+        closedCaptionsType: 'closedCaptionsHttpPost',
+        latencyPreference: 'low',
+        enableLowLatency: true,
+        enableAutoStart: false,
+        enableAutoStop: true,
+        projection: 'rectangular',
+      },
     });
+  });
+
+  it('refuses «خاص» while students still watch through YouTube, and on a stack without the R2 copy', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    const live = await k.service.updateSettings(created.id, { privacy: 'private' }).catch((caught: unknown) => caught);
+    expect((live as HttpException).getResponse()).toMatchObject({ code: 'live_private_wait_copy' });
+
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, status: 'ended', mirrorStatus: 'ready' });
+    expect((await k.service.updateSettings(created.id, { privacy: 'private' })).settings.privacy).toBe('private');
+
+    const bare = kit({ routes: UPDATE_ROUTES, mirrorEnabled: false });
+    const other = await bare.service.create(createInput(), 'admin-1');
+    const refused = await bare.service.updateSettings(other.id, { privacyAfterEnd: 'private' }).catch((caught: unknown) => caught);
+    expect((refused as HttpException).getResponse()).toMatchObject({ code: 'live_private_no_mirror' });
+    expect(k.calls.slice(before).filter((call) => call.method === 'PUT' && call.url.pathname === '/youtube/v3/liveBroadcasts')).toHaveLength(1);
+  });
+
+  it('«بعد ما يخلص ← خاص» waits for the R2 copy, then applies by itself', async () => {
+    const k = kit({ routes: ENDING_ROUTES() });
     const created = await k.service.create(createInput(), 'admin-1');
     k.sessions.set(created.id, { ...k.sessions.get(created.id)!, privacyAfterEnd: 'private' });
     await k.service.refreshDue([...k.sessions.values()] as never, 0);
+    // Ended, the copy pending: still unlisted, so the mirror can fetch it and the embed plays.
+    expect(k.sessions.get(created.id)).toMatchObject({ status: 'ended', privacy: 'unlisted', mirrorStatus: 'pending' });
+    expect(await k.service.applyDeferredPrivacy()).toBe(0);
+
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, mirrorStatus: 'ready' });
+    expect(await k.service.applyDeferredPrivacy()).toBe(1);
     expect(k.sessions.get(created.id)!.privacy).toBe('private');
   });
 

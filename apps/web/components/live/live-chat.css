@@ -134,7 +134,7 @@
   block-size: 2.6rem;
   border: 0;
   border-radius: 999px;
-  color: #fff;
+  color: var(--ink-fg);
   background: var(--viz-3);
   cursor: pointer;
 }
