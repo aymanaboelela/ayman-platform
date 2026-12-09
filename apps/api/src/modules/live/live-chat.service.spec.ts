@@ -192,6 +192,13 @@ describe('LiveChatService — teacher', () => {
     expect(csv.startsWith('﻿')).toBe(true);
     expect(csv).toContain('"سؤال ""مهم"""');
   });
+
+  it('quotes out a cell that would run as a spreadsheet formula', async () => {
+    const k = kit();
+    await k.service.postAsStudent(STUDENT, LIVE, '=HYPERLINK("http://x")');
+    k.prisma.liveChatMessage.findMany.mockResolvedValueOnce([...k.messages.values()] as never);
+    expect(await k.service.exportCsv(LIVE)).toContain(`"'=HYPERLINK(""http://x"")"`);
+  });
 });
 
 describe('LiveChatService — the YouTube bridge', () => {

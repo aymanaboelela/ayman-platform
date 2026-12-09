@@ -235,7 +235,12 @@ export class LiveChatService {
   async exportCsv(liveId: string): Promise<string> {
     await this.live.findForChat(liveId);
     const rows = await this.prisma.liveChatMessage.findMany({ where: { liveId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-    const cell = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    // Students write these cells and the teacher opens the file in Excel: a
+    // leading = + - @ (or tab/CR) would run as a formula, so it is quoted out.
+    const cell = (value: string) => {
+      const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const lines = [
       ['time', 'source', 'name', 'message', 'deleted'].join(','),
       ...rows.map((row) =>
