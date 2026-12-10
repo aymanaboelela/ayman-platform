@@ -2,7 +2,6 @@ import { Inject, Module, type OnModuleDestroy } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { AuditModule } from '../../audit/audit.module';
 import { REDIS, RedisModule } from '../../redis/redis.module';
-import { EntitlementModule } from '../entitlement/entitlement.module';
 import { FileSignatureService } from '../media/file-signature.service';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { VideoMirrorModule } from '../video-mirror/video-mirror.module';
@@ -22,7 +21,7 @@ import { LiveSweeper } from './live-sweeper.service';
  * without `ScheduleModule`. The chat's Redis subscriber is closed on shutdown.
  */
 @Module({
-  imports: [AuditModule, RedisModule, NotificationsModule, EntitlementModule, VideoMirrorModule, YoutubeStudioModule],
+  imports: [AuditModule, RedisModule, NotificationsModule, VideoMirrorModule, YoutubeStudioModule],
   // The chat controllers are listed BEFORE the broadcast ones: `admin/live/:id/chat`
   // must not be read as `admin/live/:id` with a tail.
   controllers: [LiveChatController, LiveAdminChatController, LiveAdminController, LiveController],

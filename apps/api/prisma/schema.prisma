@@ -1378,6 +1378,7 @@ model CourseMonth {
   accessGrants       AccessGrant[]
   unlockCodeItems    UnlockCodeItem[]
   paymentSubmissions PaymentSubmissionMonth[]
+  liveSessions       LiveSession[]
 
   @@unique([courseId, monthIndex])
   /// Anchors the composite FKs on `lesson_months` and
@@ -8018,7 +8019,17 @@ model LiveSession {
   /// YouTube channels the teacher muted (a temporary `liveChatBans` ban, 200 units) — so the button says «مكتوم» and is never paid twice.
   youtubeBannedChannels String[]        @default([]) @map("youtube_banned_channels")
 
-  chatMessages LiveChatMessage[]
+  // ── Who may watch (2026-12-10) ──────────────────────────────────────────
+  /// `everyone` (any signed-in account) / `subscribers` (a live course or
+  /// term grant on `courseIds`) / `month` (a live grant on `audienceMonthId`,
+  /// or on the whole of its course). CHECK-constrained in the migration.
+  audience            String            @default("subscribers")
+  /// Set only for `audience = month`. `SET NULL` on delete — a month
+  /// broadcast left without its month admits nobody.
+  audienceMonthId     String?           @map("audience_month_id") @db.Uuid
+
+  audienceMonth CourseMonth?      @relation(fields: [audienceMonthId], references: [id], onDelete: SetNull)
+  chatMessages  LiveChatMessage[]
 
   @@index([status])
   @@index([scheduledDeleteAt])

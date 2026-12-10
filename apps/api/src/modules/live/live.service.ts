@@ -15,6 +15,7 @@ import {
   LIVE_DEFAULT_CATEGORY,
   liveDeleteAt,
   type LiveAdminState,
+  type LiveAudience,
   type LivePrivacy,
   type LiveSettingsInput,
   type LiveCreateInput,
@@ -32,7 +33,6 @@ import { loadEnv } from '../../config/env';
 import type { LiveSession } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REDIS } from '../../redis/redis.module';
-import { EntitlementService } from '../entitlement/entitlement.service';
 import { FileSignatureService } from '../media/file-signature.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { openToken, sealToken, tokenKey } from '../social-posts/token-cipher';
@@ -47,6 +47,14 @@ import {
 } from '../youtube-studio/youtube-api.client';
 import { YoutubeConnectionService, YoutubeNotConnectedException } from '../youtube-studio/youtube-connection.service';
 import { LiveChatRealtime } from './live-chat-realtime';
+import {
+  audienceOf,
+  audienceRule,
+  ruleAdmits,
+  ruleGrantWhere,
+  type AudienceFacts,
+  type AudienceRow,
+} from './live-audience';
 import { LiveQuota, UNITS } from './live-quota';
 
 /** A thumbnail file as multer hands it over. */
@@ -103,6 +111,8 @@ interface NowRow {
   title: string;
   status: LiveStatus;
   courseIds: string[];
+  audience: string;
+  audienceMonthId: string | null;
   scheduledStartAt: string | null;
   startedAt: string | null;
 }
@@ -164,10 +174,11 @@ interface Look {
  *
  * ## Who may watch
  *
- * A student holding a LIVE grant on any of the broadcast's courses — the very
- * check a lecture page makes (`EntitlementService.resolveCourseAccess`), so a
- * lapsed subscriber who still has an enrollment row is turned away here
- * exactly as on a lecture. Staff with `social:read` can always look.
+ * Chosen per broadcast (`audience`): every signed-in account, the course's
+ * full/term subscribers, or one month's subscribers — `live-audience.ts`
+ * holds the rule, and the watch page, the chat, the banner and the «on air»
+ * notification all read it. Only LIVE grants count, so a lapsed subscriber
+ * is turned away. Staff with `social:read` can always look.
  */
 @Injectable()
 export class LiveService {
@@ -178,7 +189,6 @@ export class LiveService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
-    private readonly entitlement: EntitlementService,
     private readonly connection: YoutubeConnectionService,
     private readonly google: YoutubeApiClient,
     private readonly mirror: VideoMirrorService,
@@ -203,7 +213,12 @@ export class LiveService {
       this.channel(),
       this.prisma.course.findMany({
         where: { status: 'published' },
-        select: { id: true, title: true, year: true },
+        select: {
+          id: true,
+          title: true,
+          year: true,
+          months: { select: { id: true, title: true, monthIndex: true }, orderBy: { monthIndex: 'asc' } },
+        },
         orderBy: [{ year: 'asc' }, { title: 'asc' }],
         take: 300,
       }),
@@ -222,7 +237,7 @@ export class LiveService {
       channel,
       connectConfigured: this.connection.client() !== null,
       studioEnabled: isFeatureEnabled('youtubeStudio'),
-      courses: courses.map((course) => ({ id: course.id, title: course.title, year: course.year ?? null })),
+      courses: courses.map((course) => ({ id: course.id, title: course.title, year: course.year ?? null, months: course.months })),
       sessions: await this.toAdmin(rows, revealKey),
     };
   }
@@ -237,9 +252,8 @@ export class LiveService {
   async create(input: LiveCreateInput, userId: string): Promise<LiveSessionAdmin> {
     if (!(await this.channel())) throw new YoutubeNotConnectedException();
 
-    const courseIds = [...new Set(input.courseIds)];
-    const found = await this.prisma.course.count({ where: { id: { in: courseIds }, status: 'published' } });
-    if (found !== courseIds.length) throw new BadRequestException('one of the courses is not a published course');
+    const target = await this.audienceTarget(input.audience ?? 'subscribers', input.courseIds ?? [], input.audienceMonthId ?? null);
+    const { courseIds } = target;
 
     const now = new Date();
     const scheduledStartAt = input.scheduledStartAt === null ? null : new Date(input.scheduledStartAt);
@@ -273,7 +287,7 @@ export class LiveService {
     const row = await this.prisma.liveSession.create({
       data: {
         title,
-        courseIds,
+        ...target,
         broadcastId: created.broadcast.id,
         streamId: created.stream.id,
         ingestUrl: ingest.ingestionAddress,
@@ -300,7 +314,7 @@ export class LiveService {
       resourceType: LIVE_RESOURCE,
       resourceId: row.id,
       outcome: 'success',
-      metadata: { broadcastId: row.broadcastId, courseIds, scheduledStartAt: scheduledStartAt?.toISOString() ?? null, deleteAfterHours: input.deleteAfterHours },
+      metadata: { broadcastId: row.broadcastId, audience: target.audience, audienceMonthId: target.audienceMonthId, courseIds, scheduledStartAt: scheduledStartAt?.toISOString() ?? null, deleteAfterHours: input.deleteAfterHours },
     });
 
     // `create` is `social:publish` — the caller is the one about to push.
@@ -392,6 +406,17 @@ export class LiveService {
       throw this.privateRefused('live_private_no_mirror');
     }
 
+    // «مين يتفرّج» is ours alone, but checked BEFORE YouTube is touched: a
+    // refused month must not leave a half-saved form behind.
+    const audienceTouched = input.audience !== undefined || input.courseIds !== undefined || input.audienceMonthId !== undefined;
+    const target = audienceTouched
+      ? await this.audienceTarget(
+          input.audience ?? audienceOf(row),
+          input.courseIds ?? row.courseIds,
+          input.audienceMonthId !== undefined ? input.audienceMonthId : row.audienceMonthId,
+        )
+      : null;
+
     const title = input.title?.trim() ?? row.title;
     const description = input.description ?? row.description;
     const scheduled =
@@ -454,6 +479,7 @@ export class LiveService {
         ...(input.youtubeChatIn !== undefined ? { youtubeChatIn: input.youtubeChatIn } : {}),
         ...(input.teacherToYoutube !== undefined ? { teacherToYoutube: input.teacherToYoutube } : {}),
         ...(input.studentsToYoutube !== undefined ? { studentsToYoutube: input.studentsToYoutube } : {}),
+        ...(target ?? {}),
         deleteAfterHours,
         // A recording already over gets its deletion re-dated from its end.
         ...(row.status === 'ended' && row.endedAt ? { scheduledDeleteAt: liveDeleteAt(row.endedAt, deleteAfterHours) } : {}),
@@ -463,7 +489,12 @@ export class LiveService {
     if (input.chatEnabled !== undefined && input.chatEnabled !== row.chatEnabled) {
       await this.chat.publish(row.id, { type: 'enabled', enabled: input.chatEnabled });
     }
-    if (updated.status !== row.status || title !== row.title) await this.bustNow();
+    const audienceMoved =
+      target !== null &&
+      (target.audience !== row.audience ||
+        target.audienceMonthId !== row.audienceMonthId ||
+        JSON.stringify(target.courseIds) !== JSON.stringify(row.courseIds));
+    if (updated.status !== row.status || title !== row.title || audienceMoved) await this.bustNow();
     await this.audit.record({
       action: 'live:update',
       resourceType: LIVE_RESOURCE,
@@ -524,13 +555,13 @@ export class LiveService {
   }
 
   /**
-   * The chat's door: the same verdict `watch` reaches (staff, or a live
-   * grant on one of the broadcast's courses) — reused, not re-decided.
+   * The one door — the watch page and the chat (history, stream, posting)
+   * all come through here: staff, or the broadcast's chosen audience.
    */
-  async assertCanWatch(user: { id: string; role: string }, row: LiveSession): Promise<void> {
+  async assertCanWatch(user: { id: string; role: string }, row: AudienceRow): Promise<void> {
     if (roleHasPermission(user.role, 'social:read')) return;
-    const allowed = await this.accessibleCourses(user.id, row.courseIds);
-    if (!row.courseIds.some((courseId) => allowed.has(courseId))) {
+    const [admitted] = await this.admits(user.id, [row]);
+    if (!admitted) {
       throw new ForbiddenException({ message: 'this broadcast is for subscribers', code: 'live_not_allowed' });
     }
   }
@@ -574,10 +605,10 @@ export class LiveService {
     const cached = await this.cacheGet<LiveNow>(nowUserKey(userId));
     if (cached) return cached;
 
-    const allowed = await this.accessibleCourses(userId, rows.flatMap((row) => row.courseIds));
+    const admitted = await this.admits(userId, rows);
     const answer: LiveNow = {
       items: rows
-        .filter((row) => row.courseIds.some((courseId) => allowed.has(courseId)))
+        .filter((_, index) => admitted[index])
         .map((row) => ({
           id: row.id,
           title: row.title,
@@ -610,6 +641,8 @@ export class LiveService {
       title: row.title,
       status: row.status,
       courseIds: row.courseIds,
+      audience: row.audience,
+      audienceMonthId: row.audienceMonthId,
       scheduledStartAt: row.scheduledStartAt?.toISOString() ?? null,
       startedAt: row.startedAt?.toISOString() ?? null,
     }));
@@ -640,13 +673,7 @@ export class LiveService {
     const row = await this.prisma.liveSession.findUnique({ where: { id } });
     if (!row) throw new NotFoundException();
 
-    const staff = roleHasPermission(user.role, 'social:read');
-    if (!staff) {
-      const allowed = await this.accessibleCourses(user.id, row.courseIds);
-      if (!row.courseIds.some((courseId) => allowed.has(courseId))) {
-        throw new ForbiddenException({ message: 'this broadcast is for subscribers', code: 'live_not_allowed' });
-      }
-    }
+    await this.assertCanWatch(user, row);
 
     const playable = row.status === 'live' || row.status === 'ended';
     const base = this.mirror.publicUrl;
@@ -873,52 +900,26 @@ export class LiveService {
   }
 
   /**
-   * «لايف دلوقتي» to everyone who may watch, once. Grant holders on the
-   * audience courses (live grants only, so a lapsed subscriber is not
-   * invited to a padlock), plus the enrolled students of any FREE course in
-   * the audience, which has no grants to read. No WhatsApp — the feed and a
-   * push where the phone subscribed.
+   * «لايف دلوقتي» to the broadcast's audience, once — the same rule the
+   * watch page applies (`live-audience.ts`), so nobody is invited to a
+   * padlock: live grants only. `everyone` is every student account. No
+   * WhatsApp — the feed and a push where the phone subscribed.
    */
   private async notifyAudience(row: LiveSession): Promise<void> {
     const now = new Date();
-    const courses = await this.prisma.course.findMany({
-      where: { id: { in: row.courseIds } },
-      select: { id: true, requiresGrant: true, subjectId: true },
-    });
-    const free = courses.filter((course) => !course.requiresGrant).map((course) => course.id);
-    const subjects = [...new Set(courses.map((course) => course.subjectId).filter((id): id is string => Boolean(id)))];
+    const [rule] = (await this.rulesFor([row])) ?? [];
+    if (!rule || rule.kind === 'nobody') return;
 
-    const [grants, enrolled] = await Promise.all([
-      this.prisma.accessGrant.findMany({
-        where: {
-          revokedAt: null,
-          validFrom: { lte: now },
-          AND: [
-            // The same scopes `courseAccessScopes` opens a course with —
-            // a «مدرّس المادة» grant included — minus `platform` (free
-            // courses are reached through their enrollments below).
-            {
-              OR: [
-                { scope: { in: ['course', 'term', 'course_month'] }, courseId: { in: row.courseIds } },
-                ...(subjects.length ? [{ scope: 'subject_teacher' as const, subjectId: { in: subjects } }] : []),
-              ],
-            },
-            { OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
-          ],
-        },
-        select: { userId: true },
-        distinct: ['userId'],
-      }),
-      free.length === 0
-        ? Promise.resolve([] as { userId: string }[])
-        : this.prisma.enrollment.findMany({
-            where: { courseId: { in: free }, status: 'active' },
-            select: { userId: true },
-            distinct: ['userId'],
-          }),
-    ]);
-
-    const recipients = [...new Set([...grants, ...enrolled].map((item) => item.userId))];
+    const recipients =
+      rule.kind === 'everyone'
+        ? (await this.prisma.user.findMany({ where: { role: 'student' }, select: { id: true } })).map((user) => user.id)
+        : (
+            await this.prisma.accessGrant.findMany({
+              where: ruleGrantWhere(rule, now),
+              select: { userId: true },
+              distinct: ['userId'],
+            })
+          ).map((grant) => grant.userId);
     if (recipients.length === 0) return;
 
     for (let at = 0; at < recipients.length; at += NOTIFY_CHUNK) {
@@ -937,17 +938,77 @@ export class LiveService {
     }
   }
 
-  private async accessibleCourses(userId: string, courseIds: readonly string[]): Promise<Set<string>> {
-    const allowed = new Set<string>();
-    for (const courseId of new Set(courseIds)) {
-      try {
-        const access = await this.entitlement.resolveCourseAccess(userId, courseId);
-        if (access.allowed) allowed.add(courseId);
-      } catch {
-        // A course deleted since the broadcast was made opens nothing.
+  /** The courses and months these broadcasts' audiences name — one read each. */
+  private async rulesFor(rows: readonly AudienceRow[]) {
+    const monthIds = [
+      ...new Set(rows.filter((row) => audienceOf(row) === 'month' && row.audienceMonthId).map((row) => row.audienceMonthId!)),
+    ];
+    const months = monthIds.length
+      ? await this.prisma.courseMonth.findMany({ where: { id: { in: monthIds } }, select: { id: true, courseId: true, termId: true } })
+      : [];
+    const courseIds = [
+      ...new Set([
+        ...rows.filter((row) => audienceOf(row) === 'subscribers').flatMap((row) => row.courseIds),
+        ...months.map((month) => month.courseId),
+      ]),
+    ];
+    const courses = courseIds.length
+      ? await this.prisma.course.findMany({
+          where: { id: { in: courseIds } },
+          select: { id: true, subjectId: true, requiresGrant: true, status: true },
+        })
+      : [];
+    const facts: AudienceFacts = {
+      courses: new Map(courses.map((course) => [course.id, course])),
+      months: new Map(months.map((month) => [month.id, month])),
+    };
+    return rows.map((row) => audienceRule(row, facts));
+  }
+
+  /** For each row, whether this account is in its audience. One grant read at most. */
+  private async admits(userId: string, rows: readonly AudienceRow[]): Promise<boolean[]> {
+    if (rows.every((row) => audienceOf(row) === 'everyone')) return rows.map(() => true);
+    const rules = await this.rulesFor(rows);
+    const now = new Date();
+    const grants = rules.some((rule) => rule.kind === 'grants')
+      ? await this.prisma.accessGrant.findMany({
+          where: { userId, revokedAt: null, validFrom: { lte: now }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
+          select: { scope: true, courseId: true, subjectId: true, termId: true, monthId: true, validFrom: true, validUntil: true, revokedAt: true },
+        })
+      : [];
+    return rules.map((rule) => ruleAdmits(rule, grants, now));
+  }
+
+  /**
+   * The audience the teacher picked, made whole and checked: published
+   * courses for `subscribers` (at least one), the month's own course for
+   * `month`. Whatever is not the picked mode's is cleared, so a row never
+   * carries a stale month that a later switch back would resurrect.
+   */
+  private async audienceTarget(
+    audience: LiveAudience,
+    courseIds: readonly string[],
+    audienceMonthId: string | null,
+  ): Promise<{ audience: LiveAudience; courseIds: string[]; audienceMonthId: string | null }> {
+    if (audience === 'month') {
+      const month = audienceMonthId
+        ? await this.prisma.courseMonth.findUnique({ where: { id: audienceMonthId }, select: { id: true, courseId: true, course: { select: { status: true } } } })
+        : null;
+      if (!month || month.course.status !== 'published') {
+        throw new BadRequestException({ message: 'the month is missing or not in a published course', code: 'live_month_missing' });
       }
+      return { audience, courseIds: [month.courseId], audienceMonthId: month.id };
     }
-    return allowed;
+
+    const unique = [...new Set(courseIds)];
+    if (audience === 'subscribers' && unique.length === 0) {
+      throw new BadRequestException({ message: 'pick at least one course', code: 'live_need_course' });
+    }
+    if (unique.length) {
+      const found = await this.prisma.course.count({ where: { id: { in: unique }, status: 'published' } });
+      if (found !== unique.length) throw new BadRequestException('one of the courses is not a published course');
+    }
+    return { audience, courseIds: unique, audienceMonthId: null };
   }
 
   private async toAdmin(rows: readonly LiveSession[], revealKey: boolean): Promise<LiveSessionAdmin[]> {
@@ -956,6 +1017,11 @@ export class LiveService {
       ? await this.prisma.course.findMany({ where: { id: { in: ids } }, select: { id: true, title: true } })
       : [];
     const titles = new Map(courses.map((course) => [course.id, course.title]));
+    const monthIds = [...new Set(rows.map((row) => row.audienceMonthId).filter((id): id is string => Boolean(id)))];
+    const months = monthIds.length
+      ? await this.prisma.courseMonth.findMany({ where: { id: { in: monthIds } }, select: { id: true, title: true } })
+      : [];
+    const monthTitles = new Map(months.map((month) => [month.id, month.title]));
 
     return rows.map((row) => {
       const usable = row.status === 'scheduled' || row.status === 'waiting' || row.status === 'live';
@@ -964,6 +1030,10 @@ export class LiveService {
         id: row.id,
         title: row.title,
         courses: row.courseIds.map((id) => ({ id, title: titles.get(id) ?? '' })),
+        audienceMonth:
+          row.audienceMonthId && monthTitles.has(row.audienceMonthId)
+            ? { id: row.audienceMonthId, title: monthTitles.get(row.audienceMonthId)! }
+            : null,
         status: row.status,
         signal: row.signal,
         concurrentViewers: row.concurrentViewers,
@@ -991,6 +1061,8 @@ export class LiveService {
           teacherToYoutube: row.teacherToYoutube,
           studentsToYoutube: row.studentsToYoutube,
           thumbnailSetAt: row.thumbnailSetAt?.toISOString() ?? null,
+          audience: audienceOf(row),
+          audienceMonthId: row.audienceMonthId,
         },
         // The one place a YouTube address is shown — to staff, and only once
         // the teacher made the broadcast public on purpose.

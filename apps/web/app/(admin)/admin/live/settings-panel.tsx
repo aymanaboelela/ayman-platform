@@ -11,6 +11,7 @@ import {
   LIVE_PRIVACIES,
   LiveSessionAdminSchema,
   utf8Bytes,
+  type LiveAdminState,
   type LiveDeleteAfterHours,
   type LiveLatency,
   type LivePrivacy,
@@ -20,6 +21,7 @@ import {
 import { post } from '@/lib/upload-client';
 import { liveErrorText } from '@/lib/live/errors';
 import { updateLiveSettingsAction } from './actions';
+import { AudiencePicker, audienceOfSession, audiencePayload, audienceProblem, sameAudience } from './audience-picker';
 
 const a = liveCopy.admin;
 const t = a.settings;
@@ -49,7 +51,15 @@ function sameList(left: string[], right: string[]): boolean {
  * category, tags, title or description moved), so a save is cheap. Latency
  * and auto-start lock once the broadcast is on air: YouTube refuses them.
  */
-export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin; onChange: (next: LiveSessionAdmin) => void }) {
+export function SettingsPanel({
+  session,
+  courses,
+  onChange,
+}: {
+  session: LiveSessionAdmin;
+  courses: LiveAdminState['courses'];
+  onChange: (next: LiveSessionAdmin) => void;
+}) {
   const initial = session.settings;
   const preLive = session.status === 'scheduled' || session.status === 'waiting';
   const ended = session.status === 'ended' || session.status === 'deleted';
@@ -70,6 +80,7 @@ export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin
   const [youtubeChatIn, setYoutubeChatIn] = useState(initial.youtubeChatIn);
   const [teacherToYoutube, setTeacherToYoutube] = useState(initial.teacherToYoutube);
   const [studentsToYoutube, setStudentsToYoutube] = useState(initial.studentsToYoutube);
+  const [audience, setAudience] = useState(() => audienceOfSession(session));
 
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [pending, start] = useTransition();
@@ -106,6 +117,11 @@ export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin
     if (youtubeChatIn !== initial.youtubeChatIn) patch.youtubeChatIn = youtubeChatIn;
     if (teacherToYoutube !== initial.teacherToYoutube) patch.teacherToYoutube = teacherToYoutube;
     if (studentsToYoutube !== initial.studentsToYoutube) patch.studentsToYoutube = studentsToYoutube;
+    if (!sameAudience(audience, audienceOfSession(session))) {
+      const problem = audienceProblem(audience);
+      if (problem) return problem;
+      Object.assign(patch, audiencePayload(audience));
+    }
     return patch;
   };
 
@@ -173,6 +189,8 @@ export function SettingsPanel({ session, onChange }: { session: LiveSessionAdmin
           <span className="live-ltr">{utf8Bytes(description)} / {LIVE_DESCRIPTION_MAX_BYTES}</span>
         </small>
       </label>
+
+      <AudiencePicker name={`live-${session.id}`} courses={courses} value={audience} onChange={setAudience} />
 
       {session.status === 'scheduled' ? (
         <label className="live-field">

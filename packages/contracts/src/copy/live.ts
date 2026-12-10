@@ -46,8 +46,20 @@ export const liveCopy = {
       name: 'عنوان البث',
       namePlaceholder: 'مثلًا: مراجعة ليلة الامتحان',
       audience: 'مين يقدر يتفرّج',
-      audienceHint: 'المشتركين في الكورسات دي بس — اللي اشتراكه منتهي مش هيدخل.',
+      audiences: {
+        everyone: 'كل طلبة المنصة',
+        subscribers: 'مشتركين الكورس',
+        month: 'مشتركين شهر معيّن',
+      },
+      audienceHints: {
+        everyone: 'أي حساب مسجّل دخول على المنصة، معاه اشتراك أو لأ.',
+        subscribers: 'اللي معاه اشتراك شغّال في الكورس كله أو في الترم. اللي شاري شهر لوحده أو اشتراكه منتهي مش هيدخل.',
+        month: 'اللي شاري الشهر ده، واللي معاه اشتراك في الكورس كله أو في الترم بتاع الشهر.',
+      },
       audienceEmpty: 'مفيش كورسات منشورة لسه.',
+      monthCourse: 'كورس الشهر',
+      month: 'الشهر',
+      noMonths: 'الكورس ده مفيهوش شهور.',
       when: 'إمتى',
       now: 'دلوقتي',
       later: 'في ميعاد',
@@ -60,6 +72,7 @@ export const liveCopy = {
       working: 'بيجهّز على يوتيوب…',
       needTitle: 'العنوان لازم ٣ حروف على الأقل.',
       needCourse: 'لازم كورس واحد على الأقل.',
+      needMonth: 'لازم نختار الشهر.',
       needTime: 'الميعاد لازم يبقى بعد دلوقتي.',
     },
 
@@ -84,6 +97,9 @@ export const liveCopy = {
       deletesAt: (when: string) => `التسجيل هيتمسح ${when}`,
       keeps: 'التسجيل متساب',
       audience: (titles: string) => `للمشتركين في: ${titles}`,
+      audienceEveryone: 'لكل طلبة المنصة',
+      audienceMonth: (month: string, course: string) => `لمشتركين ${month} — ${course}`,
+      audienceMonthGone: 'الشهر بتاع البث ده اتمسح — محدش هيقدر يدخل لحد ما نختار جمهور تاني.',
 
       ingestTitle: 'بيانات البرنامج (OBS)',
       rtmpUrl: 'رابط السيرفر',
@@ -220,6 +236,7 @@ export const liveCopy = {
       alreadyMuted: 'الحساب ده مكتوم على يوتيوب بالفعل — الكتم بيتشال لوحده بعد ٤ ساعات.',
       quotaChat: 'حصة يوتيوب اليومية للبث خلصت — شات المنصة شغّال، ويوتيوب بيرجع بكره.',
       youtube: (message: string) => `يوتيوب رد: ${message}`,
+      monthMissing: 'الشهر ده مش موجود أو مش تبع كورس منشور — نختار شهر تاني.',
     },
   },
 

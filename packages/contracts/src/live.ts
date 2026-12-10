@@ -50,16 +50,41 @@ export const LiveDescriptionSchema = z
   .regex(NO_ANGLE_BRACKETS, { message: 'angle brackets' })
   .refine((text) => utf8Bytes(text) <= LIVE_DESCRIPTION_MAX_BYTES, { message: 'description too long' });
 
+/**
+ * «مين يتفرّج» — chosen per broadcast (owner's decision 2026-12-10):
+ *   · `everyone`    — any signed-in account on the platform.
+ *   · `subscribers` — a LIVE full-course or term subscription on one of
+ *                     `courseIds` (a «مدرّس المادة» grant counts as full;
+ *                     a month bought on its own does NOT). The default.
+ *   · `month`       — a live grant on `audienceMonthId` itself, or a full /
+ *                     term subscription that covers that month.
+ */
+export const LIVE_AUDIENCES = ['everyone', 'subscribers', 'month'] as const;
+export const LiveAudienceSchema = z.enum(LIVE_AUDIENCES);
+export type LiveAudience = z.infer<typeof LiveAudienceSchema>;
+
 export const LiveCreateSchema = z
   .object({
     title: LiveTitleSchema,
-    /** Which courses' subscribers may watch — at least one. */
-    courseIds: z.array(z.uuid()).min(1).max(30),
+    audience: LiveAudienceSchema.default('subscribers'),
+    /** Whose subscribers may watch — at least one for `subscribers`. For
+     *  `month` the server replaces it with the month's own course. */
+    courseIds: z.array(z.uuid()).max(30).default([]),
+    /** Required for `month`, ignored otherwise. */
+    audienceMonthId: z.uuid().nullable().default(null),
     /** `null` = start now (the broadcast waits for the encoder). */
     scheduledStartAt: z.iso.datetime().nullable().default(null),
     deleteAfterHours: LiveDeleteAfterSchema.nullable().default(null),
   })
-  .strict();
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.audience === 'subscribers' && input.courseIds.length === 0) {
+      ctx.addIssue({ code: 'custom', path: ['courseIds'], message: 'pick at least one course' });
+    }
+    if (input.audience === 'month' && !input.audienceMonthId) {
+      ctx.addIssue({ code: 'custom', path: ['audienceMonthId'], message: 'pick the month' });
+    }
+  });
 export type LiveCreateInput = z.infer<typeof LiveCreateSchema>;
 
 /* ── Phase 2: everything YouTube lets a broadcast change ────────────────── */
@@ -108,6 +133,11 @@ export const LiveSettingsSchema = z
     teacherToYoutube: z.boolean(),
     /** Send students' comments to YouTube too — the expensive one, off by default. */
     studentsToYoutube: z.boolean(),
+    /** «مين يتفرّج» — the three travel together; the server checks the
+     *  combination (a course for `subscribers`, a month for `month`). */
+    audience: LiveAudienceSchema,
+    courseIds: z.array(z.uuid()).max(30),
+    audienceMonthId: z.uuid().nullable(),
   })
   .partial()
   .strict();
@@ -128,6 +158,8 @@ export const LiveSettingsViewSchema = z.object({
   teacherToYoutube: z.boolean(),
   studentsToYoutube: z.boolean(),
   thumbnailSetAt: z.iso.datetime().nullable(),
+  audience: LiveAudienceSchema,
+  audienceMonthId: z.string().nullable(),
 });
 export type LiveSettingsView = z.infer<typeof LiveSettingsViewSchema>;
 
@@ -227,6 +259,8 @@ export const LiveSessionAdminSchema = z.object({
   id: z.uuid(),
   title: z.string(),
   courses: z.array(z.object({ id: z.string(), title: z.string() })),
+  /** The month of a `month` broadcast, for the card's line — `null` otherwise (or deleted). */
+  audienceMonth: z.object({ id: z.string(), title: z.string() }).nullable(),
   status: LiveStatusSchema,
   /** «الإشارة» — `good` / `ok` / `bad` / `noData`, or `null` before YouTube says anything. */
   signal: z.string().nullable(),
@@ -253,7 +287,15 @@ export const LiveAdminStateSchema = z.object({
   connectConfigured: z.boolean(),
   /** The full «يوتيوب» studio is open here, so connecting happens there. */
   studioEnabled: z.boolean(),
-  courses: z.array(z.object({ id: z.string(), title: z.string(), year: z.number().int().nullable() })),
+  courses: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      year: z.number().int().nullable(),
+      /** For «مشتركين شهر معيّن», in the course's own month order. */
+      months: z.array(z.object({ id: z.string(), title: z.string(), monthIndex: z.number().int() })),
+    }),
+  ),
   sessions: z.array(LiveSessionAdminSchema),
 });
 export type LiveAdminState = z.infer<typeof LiveAdminStateSchema>;

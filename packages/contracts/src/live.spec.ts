@@ -20,3 +20,29 @@ describe('live title and description, as YouTube counts them', () => {
     expect(LiveCreateSchema.safeParse({ ...base, title: 'حصة <1>' }).success).toBe(false);
   });
 });
+
+describe('«مين يتفرّج» on create', () => {
+  const COURSE = '11111111-1111-4111-8111-111111111111';
+  const MONTH = '55555555-5555-4555-8555-555555555551';
+
+  it('defaults to course subscribers with no month', () => {
+    expect(LiveCreateSchema.parse({ title: 'حصة مراجعة', courseIds: [COURSE] })).toMatchObject({
+      audience: 'subscribers',
+      audienceMonthId: null,
+    });
+  });
+
+  it('needs a course for subscribers, a month for month, neither for everyone', () => {
+    expect(LiveCreateSchema.safeParse({ title: 'حصة مراجعة', courseIds: [] }).success).toBe(false);
+    expect(LiveCreateSchema.safeParse({ title: 'حصة مراجعة', audience: 'month' }).success).toBe(false);
+    expect(LiveCreateSchema.safeParse({ title: 'حصة مراجعة', audience: 'month', audienceMonthId: MONTH }).success).toBe(true);
+    expect(LiveCreateSchema.safeParse({ title: 'حصة مراجعة', audience: 'everyone' }).success).toBe(true);
+    expect(LiveCreateSchema.safeParse({ title: 'حصة مراجعة', audience: 'all', courseIds: [COURSE] }).success).toBe(false);
+  });
+
+  it('lets the settings change the audience', () => {
+    expect(LiveSettingsSchema.safeParse({ audience: 'month', audienceMonthId: MONTH }).success).toBe(true);
+    expect(LiveSettingsSchema.safeParse({ audience: 'subscribers', courseIds: [COURSE] }).success).toBe(true);
+    expect(LiveSettingsSchema.safeParse({ audienceMonthId: 'not-a-uuid' }).success).toBe(false);
+  });
+});
