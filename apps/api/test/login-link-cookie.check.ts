@@ -65,6 +65,8 @@ async function main(): Promise<void> {
     $executeRaw: async () => 1,
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     user: { findUnique: async () => user },
+    // Not opted out — `issueLoginLink` checks the account's current number.
+    marketingOptOut: { findUnique: async () => null },
     session: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         const row = { ...data, createdAt: new Date(), updatedAt: new Date() };
