@@ -101,9 +101,34 @@ export interface RawVideo {
 /** `liveBroadcasts` — only what «البث المباشر» reads. */
 export interface RawBroadcast {
   id: string;
-  snippet?: { title?: string; scheduledStartTime?: string; actualStartTime?: string; actualEndTime?: string };
-  status?: { lifeCycleStatus?: string; privacyStatus?: string };
-  contentDetails?: { boundStreamId?: string };
+  snippet?: {
+    title?: string;
+    description?: string;
+    scheduledStartTime?: string;
+    scheduledEndTime?: string;
+    actualStartTime?: string;
+    actualEndTime?: string;
+    /** Output-only — the id of the broadcast's live chat. */
+    liveChatId?: string;
+  };
+  status?: { lifeCycleStatus?: string; privacyStatus?: string; selfDeclaredMadeForKids?: boolean };
+  /** Everything `liveBroadcasts.update` replaces when the part is sent — read it, merge over it, send it whole. */
+  contentDetails?: {
+    boundStreamId?: string;
+    boundStreamLastUpdateTimeMs?: string;
+    monitorStream?: { enableMonitorStream?: boolean; broadcastStreamDelayMs?: number; embedHtml?: string };
+    enableEmbed?: boolean;
+    enableDvr?: boolean;
+    enableContentEncryption?: boolean;
+    recordFromStart?: boolean;
+    enableClosedCaptions?: boolean;
+    closedCaptionsType?: string;
+    projection?: string;
+    enableLowLatency?: boolean;
+    latencyPreference?: string;
+    enableAutoStart?: boolean;
+    enableAutoStop?: boolean;
+  };
 }
 
 /** `liveStreams` — the ingest point and how healthy the signal is. */
@@ -113,6 +138,48 @@ export interface RawStream {
     ingestionInfo?: { ingestionAddress?: string; backupIngestionAddress?: string; streamName?: string };
   };
   status?: { streamStatus?: string; healthStatus?: { status?: string } };
+}
+
+/** `liveChatMessages.list` — one page of the chat, and how long to wait before the next. */
+export interface RawChatPage {
+  nextPageToken?: string;
+  pollingIntervalMillis?: number;
+  offlineAt?: string;
+  items?: RawChatMessage[];
+}
+
+export interface RawChatMessage {
+  id: string;
+  snippet?: { type?: string; publishedAt?: string; displayMessage?: string; textMessageDetails?: { messageText?: string } };
+  authorDetails?: { channelId?: string; displayName?: string; isChatOwner?: boolean };
+}
+
+/**
+ * `liveBroadcasts.update`. Every part SENT is replaced whole: a mutable field
+ * left out is reset to its default (and a Studio-side edit is wiped). So the
+ * caller reads the broadcast first and sends each part complete — see
+ * `LiveService.updateSettings`. `snippet.scheduledStartTime` and
+ * `contentDetails.monitorStream` are required whenever their part is sent.
+ */
+export interface BroadcastPatch {
+  id: string;
+  snippet?: { title: string; description: string; scheduledStartTime: string; scheduledEndTime?: string };
+  status?: { privacyStatus: string };
+  contentDetails?: {
+    monitorStream: { enableMonitorStream: boolean; broadcastStreamDelayMs?: number };
+    /** Always true — in-platform playback depends on it. */
+    enableEmbed: true;
+    enableDvr?: boolean;
+    recordFromStart?: boolean;
+    enableClosedCaptions?: boolean;
+    closedCaptionsType?: string;
+    projection?: string;
+    enableLowLatency?: boolean;
+    latencyPreference?: string;
+    enableAutoStart?: boolean;
+    enableAutoStop?: boolean;
+    enableContentEncryption?: boolean;
+  };
 }
 
 /** What `liveBroadcasts.insert` is told. Unlisted, embeddable, starts and stops with the encoder. */
@@ -378,9 +445,11 @@ export class YoutubeApiClient {
 
   /* ── «البث المباشر» ────────────────────────────────────────────────────
    *
-   * Quota (per call): insert/bind/transition/delete 50 each, list 1. One
-   * broadcast end to end is ~250 units of the project's 10,000 a day; the
-   * status poll is 2 units a look, which is why `LiveService` paces it.
+   * Quota (developers.google.com/youtube/v3/determine_quota_cost, 2026-12):
+   * liveBroadcasts/liveStreams insert, bind, transition, update, list,
+   * delete — 1 each; videos.list 1; videos.update and thumbnails.set 50;
+   * liveChatMessages.list 5, insert/delete 20; liveChatBans 200. The
+   * project's default is 10,000 a day, shared by every stack on it.
    */
 
   private async send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, params: Record<string, string>, accessToken: string, body?: unknown): Promise<T | null> {
@@ -486,5 +555,43 @@ export class YoutubeApiClient {
 
   async deleteStream(accessToken: string, streamId: string): Promise<void> {
     await this.send('DELETE', 'liveStreams', { id: streamId }, accessToken);
+  }
+
+  /** 1 unit. Only the parts present in `patch` are sent. */
+  async updateBroadcast(accessToken: string, patch: BroadcastPatch): Promise<RawBroadcast | null> {
+    const parts = (['snippet', 'status', 'contentDetails'] as const).filter((part) => patch[part] !== undefined);
+    if (parts.length === 0) return null;
+    return this.send<RawBroadcast>('PUT', 'liveBroadcasts', { part: parts.join(',') }, accessToken, patch);
+  }
+
+  /** 5 units a page. */
+  async chatMessages(accessToken: string, liveChatId: string, pageToken: string | null): Promise<RawChatPage> {
+    const params: Record<string, string> = { liveChatId, part: 'id,snippet,authorDetails', maxResults: '200' };
+    if (pageToken) params.pageToken = pageToken;
+    return this.get<RawChatPage>('liveChat/messages', params, accessToken);
+  }
+
+  /** 20 units. */
+  async insertChatMessage(accessToken: string, liveChatId: string, text: string): Promise<RawChatMessage | null> {
+    return this.send<RawChatMessage>('POST', 'liveChat/messages', { part: 'snippet' }, accessToken, {
+      snippet: { liveChatId, type: 'textMessageEvent', textMessageDetails: { messageText: text } },
+    });
+  }
+
+  /** 20 units. */
+  async deleteChatMessage(accessToken: string, messageId: string): Promise<void> {
+    await this.send('DELETE', 'liveChat/messages', { id: messageId }, accessToken);
+  }
+
+  /** 200 units — a temporary ban (≤ 24 h) of a YouTube viewer from this chat. */
+  async banFromChat(accessToken: string, liveChatId: string, channelId: string, seconds: number): Promise<void> {
+    await this.send('POST', 'liveChat/bans', { part: 'snippet' }, accessToken, {
+      snippet: {
+        liveChatId,
+        type: 'temporary',
+        banDurationSeconds: String(Math.min(86_400, Math.max(60, seconds))),
+        bannedUserDetails: { channelId },
+      },
+    });
   }
 }

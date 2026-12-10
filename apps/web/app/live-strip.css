@@ -18,7 +18,7 @@
 }
 .live-strip[data-on-air='true'] {
   border-color: transparent;
-  color: #fff;
+  color: var(--ink-fg);
   background: linear-gradient(135deg, var(--viz-4) 0%, var(--viz-3) 100%);
   box-shadow: var(--shadow-md);
 }

@@ -51,6 +51,10 @@ export class LiveSweeper {
           this.logger.error(`scheduled live delete failed for ${row.id}`, error as Error);
         }
       }
+      // «بعد ما يخلص خليه خاص» once the R2 copy is ready.
+      await this.live.applyDeferredPrivacy().catch((error: unknown) =>
+        this.logger.warn(`deferred privacy skipped: ${error instanceof Error ? error.message : 'unknown'}`),
+      );
       return { polled, deleted };
     } finally {
       this.running = false;

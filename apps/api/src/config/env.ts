@@ -108,6 +108,20 @@ const schema = z
      */
     YOUTUBE_OAUTH_CLIENT_ID: optionalSecret,
     YOUTUBE_OAUTH_CLIENT_SECRET: optionalSecret,
+
+    /**
+     * «البث المباشر»'s own daily share of the Google Cloud project's 10,000
+     * YouTube units (chat bridge, posting to YouTube, mutes, status looks).
+     * Optional; 6,000 by default on every stack — each stack has its OWN
+     * Google Cloud project, and the rest of it is left to «يوتيوب» (the
+     * studio) and the video mirror. Past it the platform chat
+     * keeps working and only the YouTube side stops until midnight Pacific.
+     * An empty value means the default (an empty string must not crash boot).
+     */
+    LIVE_YOUTUBE_DAILY_UNITS: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.coerce.number().int().min(0).max(10_000).optional(),
+    ),
     APPLE_CLIENT_ID: optionalSecret,
     APPLE_TEAM_ID: optionalSecret,
     APPLE_KEY_ID: optionalSecret,

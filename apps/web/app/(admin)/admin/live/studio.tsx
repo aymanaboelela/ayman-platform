@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
-import { Check, Copy, Eye, PlugZap, Radio, RefreshCw, Square, Trash2, Video } from 'lucide-react';
+import { useCallback, useEffect, useState, useTransition } from 'react';
+import { Check, Copy, Eye, MessageSquare, PlugZap, Radio, RefreshCw, Settings2, Square, Trash2, Video } from 'lucide-react';
 import { liveCopy } from '@ayman/contracts/copy/live';
 import {
   LIVE_DELETE_AFTER_HOURS,
@@ -16,6 +16,9 @@ import {
   startConnectAction,
   transitionLiveAction,
 } from './actions';
+import { AudiencePicker, NEW_AUDIENCE, audiencePayload, audienceProblem, type AudienceValue } from './audience-picker';
+import { ChatPanel } from './chat-panel';
+import { SettingsPanel } from './settings-panel';
 
 const a = liveCopy.admin;
 
@@ -92,7 +95,7 @@ export function LiveStudio({
         <section className="live-section" aria-labelledby="live-active">
           <h2 id="live-active" className="live-section__title">{a.active}</h2>
           {active.map((session) => (
-            <SessionCard key={session.id} session={session} canPublish={canPublish} onChange={upsert} onRemoved={drop} />
+            <SessionCard key={session.id} session={session} courses={state.courses} canPublish={canPublish} onChange={upsert} onRemoved={drop} />
           ))}
         </section>
       ) : null}
@@ -101,7 +104,7 @@ export function LiveStudio({
         <h2 id="live-history" className="live-section__title">{a.history}</h2>
         {history.length === 0 ? <p className="live-muted">{a.historyEmpty}</p> : null}
         {history.map((session) => (
-          <SessionCard key={session.id} session={session} canPublish={canPublish} onChange={upsert} onRemoved={drop} />
+          <SessionCard key={session.id} session={session} courses={state.courses} canPublish={canPublish} onChange={upsert} onRemoved={drop} />
         ))}
       </section>
     </div>
@@ -166,25 +169,17 @@ function CreateCard({
   onCreated: (session: LiveSessionAdmin) => void;
 }) {
   const [title, setTitle] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
+  const [audience, setAudience] = useState<AudienceValue>(NEW_AUDIENCE);
   const [later, setLater] = useState(false);
   const [at, setAt] = useState('');
   const [deleteAfter, setDeleteAfter] = useState<LiveDeleteAfterHours | null>(24);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const byYear = useMemo(() => {
-    const groups = new Map<number | null, typeof courses>();
-    for (const course of courses) groups.set(course.year, [...(groups.get(course.year) ?? []), course]);
-    return [...groups.entries()];
-  }, [courses]);
-
-  const toggle = (id: string) =>
-    setPicked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
-
   const submit = () => {
     if (title.trim().length < 3) return setError(a.create.needTitle);
-    if (picked.length === 0) return setError(a.create.needCourse);
+    const problem = audienceProblem(audience);
+    if (problem) return setError(problem);
     let scheduledStartAt: string | null = null;
     if (later) {
       const time = at ? new Date(at) : null;
@@ -193,11 +188,17 @@ function CreateCard({
     }
     setError(null);
     start(async () => {
-      const result = await createLiveAction({ title: title.trim(), courseIds: picked, scheduledStartAt, deleteAfterHours: deleteAfter });
+      const result = await createLiveAction({
+        title: title.trim(),
+        courseIds: [],
+        ...audiencePayload(audience),
+        scheduledStartAt,
+        deleteAfterHours: deleteAfter,
+      });
       if (!result.ok) return setError(result.message);
       onCreated(result.data);
       setTitle('');
-      setPicked([]);
+      setAudience(NEW_AUDIENCE);
       setLater(false);
       setAt('');
     });
@@ -221,23 +222,7 @@ function CreateCard({
         />
       </label>
 
-      <fieldset className="live-field">
-        <legend className="live-field__label">{a.create.audience}</legend>
-        <p className="live-muted live-small">{a.create.audienceHint}</p>
-        {courses.length === 0 ? <p className="live-muted">{a.create.audienceEmpty}</p> : null}
-        <div className="live-courses">
-          {byYear.map(([year, list]) => (
-            <div key={String(year)} className="live-courses__group">
-              {list.map((course) => (
-                <label key={course.id} className={picked.includes(course.id) ? 'live-chip live-chip--on' : 'live-chip'}>
-                  <input type="checkbox" checked={picked.includes(course.id)} onChange={() => toggle(course.id)} />
-                  {course.title}
-                </label>
-              ))}
-            </div>
-          ))}
-        </div>
-      </fieldset>
+      <AudiencePicker name="live-create" courses={courses} value={audience} onChange={setAudience} />
 
       <fieldset className="live-field">
         <legend className="live-field__label">{a.create.when}</legend>
@@ -288,6 +273,17 @@ function CreateCard({
   );
 }
 
+/** The card's «مين يتفرّج» line. */
+function audienceLine(session: LiveSessionAdmin): string {
+  const s = a.session;
+  const titles = session.courses.map((course) => course.title).filter(Boolean).join('، ');
+  if (session.settings.audience === 'everyone') return s.audienceEveryone;
+  if (session.settings.audience === 'month') {
+    return session.audienceMonth ? s.audienceMonth(session.audienceMonth.title, titles) : s.audienceMonthGone;
+  }
+  return s.audience(titles);
+}
+
 function CopyField({ label, value, secret = false }: { label: string; value: string; secret?: boolean }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -315,11 +311,13 @@ function CopyField({ label, value, secret = false }: { label: string; value: str
 
 function SessionCard({
   session,
+  courses,
   canPublish,
   onChange,
   onRemoved,
 }: {
   session: LiveSessionAdmin;
+  courses: LiveAdminState['courses'];
   canPublish: boolean;
   onChange: (session: LiveSessionAdmin) => void;
   onRemoved: (id: string) => void;
@@ -328,6 +326,7 @@ function SessionCard({
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const isActive = ACTIVE.has(session.status);
+  const [chatOpen, setChatOpen] = useState(session.status === 'live');
 
   useEffect(() => {
     if (!isActive) return;
@@ -379,7 +378,7 @@ function SessionCard({
       </div>
 
       <ul className="live-facts">
-        <li>{s.audience(session.courses.map((course) => course.title).filter(Boolean).join('، '))}</li>
+        <li>{audienceLine(session)}</li>
         {session.status === 'scheduled' && session.scheduledStartAt ? <li>{s.startsAt(when(session.scheduledStartAt))}</li> : null}
         {session.startedAt ? <li>{s.startedAt(when(session.startedAt))}</li> : null}
         {session.endedAt ? <li>{s.endedAt(when(session.endedAt))}</li> : null}
@@ -408,6 +407,29 @@ function SessionCard({
             ))}
           </ol>
         </div>
+      ) : null}
+
+      {session.status !== 'deleted' ? (
+        <details className="live-panel" open={chatOpen} onToggle={(event) => setChatOpen(event.currentTarget.open)}>
+          <summary className="live-panel__summary">
+            <MessageSquare className="size-4" aria-hidden="true" />
+            {a.chat.title}
+          </summary>
+          {/* Mounted only while open: each panel is an SSE stream (3 per account
+              at most) and a «someone is watching» mark that keeps the YouTube
+              poll spending. Collapsing unmounts it, which closes the stream. */}
+          {chatOpen ? <ChatPanel session={session} canPublish={canPublish} /> : null}
+        </details>
+      ) : null}
+
+      {canPublish && session.status !== 'deleted' ? (
+        <details className="live-panel">
+          <summary className="live-panel__summary">
+            <Settings2 className="size-4" aria-hidden="true" />
+            {a.settings.title}
+          </summary>
+          <SettingsPanel key={`${session.id}:${session.status}`} session={session} courses={courses} onChange={onChange} />
+        </details>
       ) : null}
 
       {error ? <p className="live-note live-note--err" role="alert">{error}</p> : null}

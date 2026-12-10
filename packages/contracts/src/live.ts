@@ -31,17 +31,215 @@ export const LiveDeleteAfterSchema = z
   .int()
   .refine((value): value is LiveDeleteAfterHours => (LIVE_DELETE_AFTER_HOURS as readonly number[]).includes(value));
 
+
+/** YouTube refuses `<` and `>` anywhere in a title or description. */
+const NO_ANGLE_BRACKETS = /^[^<>]*$/;
+
+/** YouTube's description limit is 5,000 BYTES of UTF-8 — an Arabic letter is two. */
+export const LIVE_DESCRIPTION_MAX_BYTES = 5_000;
+
+export function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/** A broadcast title: YouTube's 100 characters, no angle brackets. */
+export const LiveTitleSchema = z.string().trim().min(3).max(100).regex(NO_ANGLE_BRACKETS, { message: 'angle brackets' });
+
+export const LiveDescriptionSchema = z
+  .string()
+  .regex(NO_ANGLE_BRACKETS, { message: 'angle brackets' })
+  .refine((text) => utf8Bytes(text) <= LIVE_DESCRIPTION_MAX_BYTES, { message: 'description too long' });
+
+/**
+ * «مين يتفرّج» — chosen per broadcast (owner's decision 2026-12-10):
+ *   · `everyone`    — any signed-in account on the platform.
+ *   · `subscribers` — a LIVE full-course or term subscription on one of
+ *                     `courseIds` (a «مدرّس المادة» grant counts as full;
+ *                     a month bought on its own does NOT). The default.
+ *   · `month`       — a live grant on `audienceMonthId` itself, or a full /
+ *                     term subscription that covers that month.
+ */
+export const LIVE_AUDIENCES = ['everyone', 'subscribers', 'month'] as const;
+export const LiveAudienceSchema = z.enum(LIVE_AUDIENCES);
+export type LiveAudience = z.infer<typeof LiveAudienceSchema>;
+
 export const LiveCreateSchema = z
   .object({
-    title: z.string().trim().min(3).max(100),
-    /** Which courses' subscribers may watch — at least one. */
-    courseIds: z.array(z.uuid()).min(1).max(30),
+    title: LiveTitleSchema,
+    audience: LiveAudienceSchema.default('subscribers'),
+    /** Whose subscribers may watch — at least one for `subscribers`. For
+     *  `month` the server replaces it with the month's own course. */
+    courseIds: z.array(z.uuid()).max(30).default([]),
+    /** Required for `month`, ignored otherwise. */
+    audienceMonthId: z.uuid().nullable().default(null),
     /** `null` = start now (the broadcast waits for the encoder). */
     scheduledStartAt: z.iso.datetime().nullable().default(null),
     deleteAfterHours: LiveDeleteAfterSchema.nullable().default(null),
   })
-  .strict();
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.audience === 'subscribers' && input.courseIds.length === 0) {
+      ctx.addIssue({ code: 'custom', path: ['courseIds'], message: 'pick at least one course' });
+    }
+    if (input.audience === 'month' && !input.audienceMonthId) {
+      ctx.addIssue({ code: 'custom', path: ['audienceMonthId'], message: 'pick the month' });
+    }
+  });
 export type LiveCreateInput = z.infer<typeof LiveCreateSchema>;
+
+/* ── Phase 2: everything YouTube lets a broadcast change ────────────────── */
+
+/** `embeddable` is NOT here on purpose: in-platform playback needs it, so it is always on. */
+export const LIVE_PRIVACIES = ['unlisted', 'public', 'private'] as const;
+export const LivePrivacySchema = z.enum(LIVE_PRIVACIES);
+export type LivePrivacy = z.infer<typeof LivePrivacySchema>;
+
+export const LIVE_LATENCIES = ['normal', 'low', 'ultraLow'] as const;
+export const LiveLatencySchema = z.enum(LIVE_LATENCIES);
+export type LiveLatency = z.infer<typeof LiveLatencySchema>;
+
+/** YouTube's «Education» category — every new broadcast starts in it. */
+export const LIVE_DEFAULT_CATEGORY = '27';
+
+/** The YouTube video categories a teacher can reasonably pick (id → Arabic label in copy). */
+export const LIVE_CATEGORIES = ['27', '28', '22', '24', '26', '25'] as const;
+
+/** One tag ≤ 60 characters, all tags together ≤ 500 — YouTube's own ceiling. */
+const TagsSchema = z
+  .array(z.string().trim().min(1).max(60))
+  .max(30)
+  .refine((tags) => tags.join(',').length <= 500, { message: 'tags too long' });
+
+export const LiveSettingsSchema = z
+  .object({
+    title: LiveTitleSchema,
+    description: LiveDescriptionSchema,
+    scheduledStartAt: z.iso.datetime().nullable(),
+    categoryId: z.string().regex(/^\d{1,3}$/),
+    tags: TagsSchema,
+    privacy: LivePrivacySchema,
+    enableDvr: z.boolean(),
+    latency: LiveLatencySchema,
+    autoStart: z.boolean(),
+    autoStop: z.boolean(),
+    deleteAfterHours: LiveDeleteAfterSchema.nullable(),
+    /** «بعد ما يخلص خليه…» — change the recording's privacy at the end; `null` = leave it. */
+    privacyAfterEnd: LivePrivacySchema.nullable(),
+    /** The platform chat under the stream. */
+    chatEnabled: z.boolean(),
+    /** Bring the YouTube live chat in (YouTube viewers' messages). Costs quota while live. */
+    youtubeChatIn: z.boolean(),
+    /** Send the teacher's chat replies to YouTube too. */
+    teacherToYoutube: z.boolean(),
+    /** Send students' comments to YouTube too — the expensive one, off by default. */
+    studentsToYoutube: z.boolean(),
+    /** «مين يتفرّج» — the three travel together; the server checks the
+     *  combination (a course for `subscribers`, a month for `month`). */
+    audience: LiveAudienceSchema,
+    courseIds: z.array(z.uuid()).max(30),
+    audienceMonthId: z.uuid().nullable(),
+  })
+  .partial()
+  .strict();
+export type LiveSettingsInput = z.infer<typeof LiveSettingsSchema>;
+
+export const LiveSettingsViewSchema = z.object({
+  description: z.string(),
+  categoryId: z.string(),
+  tags: z.array(z.string()),
+  privacy: LivePrivacySchema,
+  enableDvr: z.boolean(),
+  latency: LiveLatencySchema,
+  autoStart: z.boolean(),
+  autoStop: z.boolean(),
+  privacyAfterEnd: LivePrivacySchema.nullable(),
+  chatEnabled: z.boolean(),
+  youtubeChatIn: z.boolean(),
+  teacherToYoutube: z.boolean(),
+  studentsToYoutube: z.boolean(),
+  thumbnailSetAt: z.iso.datetime().nullable(),
+  audience: LiveAudienceSchema,
+  audienceMonthId: z.string().nullable(),
+});
+export type LiveSettingsView = z.infer<typeof LiveSettingsViewSchema>;
+
+/* ── Chat ─────────────────────────────────────────────────────────────── */
+
+export const LIVE_CHAT_MAX = 300;
+export const LIVE_CHAT_SOURCES = ['student', 'teacher', 'youtube'] as const;
+export const LiveChatSourceSchema = z.enum(LIVE_CHAT_SOURCES);
+
+/** What a student sees of one message — a short name, never an account id. */
+export const LiveChatMessageSchema = z.object({
+  id: z.uuid(),
+  source: LiveChatSourceSchema,
+  authorName: z.string(),
+  body: z.string(),
+  pinned: z.boolean(),
+  createdAt: z.iso.datetime(),
+  /** The viewer wrote it — so the page can mark it. */
+  mine: z.boolean(),
+});
+export type LiveChatMessage = z.infer<typeof LiveChatMessageSchema>;
+
+/** The teacher's view adds who it was, to mute them. */
+export const LiveChatAdminMessageSchema = LiveChatMessageSchema.extend({
+  userId: z.string().nullable(),
+  muted: z.boolean(),
+  sentToYoutube: z.boolean(),
+});
+export type LiveChatAdminMessage = z.infer<typeof LiveChatAdminMessageSchema>;
+
+export const LiveChatHistorySchema = z.object({
+  enabled: z.boolean(),
+  /** The viewer is muted for this broadcast. */
+  muted: z.boolean(),
+  messages: z.array(LiveChatMessageSchema),
+});
+export type LiveChatHistory = z.infer<typeof LiveChatHistorySchema>;
+
+export const LiveChatAdminHistorySchema = z.object({
+  enabled: z.boolean(),
+  messages: z.array(LiveChatAdminMessageSchema),
+  mutedUserIds: z.array(z.string()),
+  /** Units the live features spent from the YouTube project today, and the cap they stop at. */
+  quota: z.object({ spentToday: z.number().int(), dailyCap: z.number().int() }),
+});
+export type LiveChatAdminHistory = z.infer<typeof LiveChatAdminHistorySchema>;
+
+export const LiveChatPostSchema = z.object({ body: z.string().trim().min(1).max(LIVE_CHAT_MAX) }).strict();
+export type LiveChatPost = z.infer<typeof LiveChatPostSchema>;
+
+export const LiveTeacherChatPostSchema = z
+  .object({
+    body: z.string().trim().min(1).max(LIVE_CHAT_MAX),
+    /** Ticked or unticked, it wins; left out = the broadcast's «ردودي تتبعت ليوتيوب» setting. */
+    toYoutube: z.boolean().optional(),
+  })
+  .strict();
+export type LiveTeacherChatPost = z.infer<typeof LiveTeacherChatPostSchema>;
+
+export const LiveChatMuteSchema = z.object({ userId: z.string().min(1).max(64) }).strict();
+
+/**
+ * One frame on the chat stream. A student's stream gets `message` without
+ * account ids; the teacher's stream gets the admin shape. `hello` is the
+ * state at connect, so a reconnect repairs the screen by itself.
+ */
+export type LiveChatFrame<M = LiveChatMessage> =
+  | { type: 'hello'; enabled: boolean; muted: boolean; messages: M[] }
+  | { type: 'message'; message: M }
+  | { type: 'delete'; id: string }
+  | { type: 'pin'; id: string; pinned: boolean }
+  | { type: 'clear' }
+  | { type: 'enabled'; enabled: boolean }
+  /**
+   * Someone muted or unmuted. The teacher's stream carries `userId`; a
+   * student's stream gets it ONLY for its own account, without the id, so
+   * nobody learns who else was muted.
+   */
+  | { type: 'muted'; muted: boolean; userId?: string }
+  | { type: 'ping'; at: number };
 
 /** «ابدأ» / «اقفل البث». */
 export const LiveTransitionSchema = z.object({ to: z.enum(['live', 'ended']) }).strict();
@@ -61,6 +259,8 @@ export const LiveSessionAdminSchema = z.object({
   id: z.uuid(),
   title: z.string(),
   courses: z.array(z.object({ id: z.string(), title: z.string() })),
+  /** The month of a `month` broadcast, for the card's line — `null` otherwise (or deleted). */
+  audienceMonth: z.object({ id: z.string(), title: z.string() }).nullable(),
   status: LiveStatusSchema,
   /** «الإشارة» — `good` / `ok` / `bad` / `noData`, or `null` before YouTube says anything. */
   signal: z.string().nullable(),
@@ -74,6 +274,9 @@ export const LiveSessionAdminSchema = z.object({
   ingest: LiveIngestSchema.nullable(),
   lastError: z.string().nullable(),
   createdAt: z.iso.datetime(),
+  settings: LiveSettingsViewSchema,
+  /** The public watch link on YouTube — only while the broadcast is public. */
+  shareUrl: z.string().nullable(),
 });
 export type LiveSessionAdmin = z.infer<typeof LiveSessionAdminSchema>;
 
@@ -84,7 +287,15 @@ export const LiveAdminStateSchema = z.object({
   connectConfigured: z.boolean(),
   /** The full «يوتيوب» studio is open here, so connecting happens there. */
   studioEnabled: z.boolean(),
-  courses: z.array(z.object({ id: z.string(), title: z.string(), year: z.number().int().nullable() })),
+  courses: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      year: z.number().int().nullable(),
+      /** For «مشتركين شهر معيّن», in the course's own month order. */
+      months: z.array(z.object({ id: z.string(), title: z.string(), monthIndex: z.number().int() })),
+    }),
+  ),
   sessions: z.array(LiveSessionAdminSchema),
 });
 export type LiveAdminState = z.infer<typeof LiveAdminStateSchema>;

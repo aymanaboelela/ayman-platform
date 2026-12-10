@@ -7,7 +7,6 @@ jest.mock('../../config/env', () => ({ loadEnv: () => ENV }));
 import { ForbiddenException, HttpException } from '@nestjs/common';
 import type { AuditService } from '../../audit/audit.service';
 import type { PrismaService } from '../../prisma/prisma.service';
-import type { EntitlementService } from '../entitlement/entitlement.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { VideoMirrorService } from '../video-mirror/video-mirror.service';
 import { YoutubeApiClient } from '../youtube-studio/youtube-api.client';
@@ -17,7 +16,57 @@ import { LiveService, statusFromLifecycle } from './live.service';
 
 const COURSE_A = '11111111-1111-4111-8111-111111111111';
 const COURSE_B = '22222222-2222-4222-8222-222222222222';
+const COURSE_FREE = '33333333-3333-4333-8333-333333333333';
+const COURSE_DRAFT = '44444444-4444-4444-8444-444444444444';
+const MONTH_1 = '55555555-5555-4555-8555-555555555551';
+const MONTH_2 = '55555555-5555-4555-8555-555555555552';
+const MONTH_OLD = '55555555-5555-4555-8555-555555555553';
+const TERM_1 = '66666666-6666-4666-8666-666666666661';
+const TERM_2 = '66666666-6666-4666-8666-666666666662';
 const STUDENT = 'student-1';
+
+const COURSES = [
+  { id: COURSE_A, title: 'تانية', year: 2, requiresGrant: true, subjectId: 'subject-1', status: 'published' },
+  { id: COURSE_B, title: 'أولى', year: 1, requiresGrant: true, subjectId: 'subject-2', status: 'published' },
+  { id: COURSE_FREE, title: 'مجاني', year: 1, requiresGrant: false, subjectId: 'subject-3', status: 'published' },
+  { id: COURSE_DRAFT, title: 'مسودة', year: 3, requiresGrant: true, subjectId: 'subject-4', status: 'draft' },
+];
+const MONTHS = [
+  { id: MONTH_1, courseId: COURSE_A, termId: TERM_2, title: 'الشهر الأول', monthIndex: 1 },
+  { id: MONTH_2, courseId: COURSE_A, termId: TERM_2, title: 'الشهر التاني', monthIndex: 2 },
+  { id: MONTH_OLD, courseId: COURSE_A, termId: null, title: 'شهر قديم', monthIndex: 9 },
+];
+
+interface GrantRow {
+  id: string;
+  userId: string;
+  scope: string;
+  courseId: string | null;
+  subjectId: string | null;
+  termId: string | null;
+  monthId: string | null;
+  validFrom: Date;
+  validUntil: Date | null;
+  revokedAt: Date | null;
+}
+let grantSeq = 0;
+/** A live grant unless `over` says otherwise. */
+function grant(userId: string, scope: string, over: Partial<GrantRow> = {}): GrantRow {
+  grantSeq += 1;
+  return {
+    id: `g${grantSeq}`,
+    userId,
+    scope,
+    courseId: null,
+    subjectId: null,
+    termId: null,
+    monthId: null,
+    validFrom: new Date(Date.now() - 86_400_000),
+    validUntil: null,
+    revokedAt: null,
+    ...over,
+  };
+}
 
 interface RecordedCall {
   method: string;
@@ -55,19 +104,40 @@ type Row = Record<string, unknown> & { id: string };
 function matches(row: Row, where: Record<string, unknown>): boolean {
   return Object.entries(where).every(([key, expected]) => {
     if (key === 'OR') return (expected as Record<string, unknown>[]).some((branch) => matches(row, branch));
+    if (key === 'AND') return (expected as Record<string, unknown>[]).every((branch) => matches(row, branch));
     const actual = row[key];
     if (expected && typeof expected === 'object' && !(expected instanceof Date)) {
-      const filter = expected as { in?: unknown[]; lte?: Date; lt?: Date };
+      const filter = expected as { in?: unknown[]; lte?: Date; lt?: Date; gt?: Date };
       if (filter.in) return filter.in.includes(actual);
       if (filter.lte) return actual instanceof Date && actual <= filter.lte;
       if (filter.lt) return actual instanceof Date && actual < filter.lt;
+      if (filter.gt) return actual instanceof Date && actual > filter.gt;
       return true;
     }
     return actual === expected;
   });
 }
 
-function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, Handler][]; lessonUses?: number } = {}) {
+function kit(
+  options: {
+    channel?: boolean;
+    /** `${userId}:${courseId}` — shorthand for a live full-course grant. */
+    access?: string[];
+    grants?: GrantRow[];
+    students?: string[];
+    routes?: [RegExp, Handler][];
+    lessonUses?: number;
+    mirrorEnabled?: boolean;
+  } = {},
+) {
+  const grants: GrantRow[] = [
+    ...(options.access ?? []).map((item) => {
+      const [userId, courseId] = item.split(':');
+      return grant(userId!, 'course', { courseId: courseId! });
+    }),
+    ...(options.grants ?? []),
+  ];
+  const users = (options.students ?? [STUDENT, 'student-2']).map((id) => ({ id, role: 'student' }));
   const sessions = new Map<string, Row>();
   let seq = 0;
   const notifications: { userId: string; kind: string; payload: unknown }[] = [];
@@ -89,6 +159,24 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
           mirrorHeight: null,
           backupIngestUrl: null,
           createdAt: new Date(),
+          description: '',
+          privacy: 'unlisted',
+          categoryId: '27',
+          tags: [],
+          enableDvr: true,
+          latency: 'ultraLow',
+          autoStart: true,
+          autoStop: true,
+          privacyAfterEnd: null,
+          thumbnailSetAt: null,
+          chatEnabled: true,
+          youtubeChatIn: false,
+          teacherToYoutube: false,
+          studentsToYoutube: false,
+          liveChatId: null,
+          chatPageToken: null,
+          chatNextPollAt: null,
+          mutedUserIds: [],
           ...data,
         };
         sessions.set(row.id, row);
@@ -105,19 +193,36 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
       }),
     },
     course: {
-      count: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-        where.id.in.filter((id) => id === COURSE_A || id === COURSE_B).length,
+      count: jest.fn(async ({ where }: { where: { id: { in: string[] }; status: string } }) =>
+        COURSES.filter((course) => where.id.in.includes(course.id) && course.status === where.status).length,
       ),
-      findMany: jest.fn(async () => [
-        { id: COURSE_A, title: 'تانية', year: 2, requiresGrant: true, subjectId: 'subject-1' },
-        { id: COURSE_B, title: 'أولى', year: 1, requiresGrant: true, subjectId: 'subject-1' },
-      ]),
+      findMany: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) =>
+        COURSES.filter((course) => !where || matches(course, where)).map((course) => ({
+          ...course,
+          months: MONTHS.filter((month) => month.courseId === course.id).map(({ id, title, monthIndex }) => ({ id, title, monthIndex })),
+        })),
+      ),
     },
+    courseMonth: {
+      findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) => MONTHS.filter((month) => matches(month, where))),
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+        const month = MONTHS.find((item) => item.id === where.id);
+        return month ? { ...month, course: { status: COURSES.find((course) => course.id === month.courseId)!.status } } : null;
+      }),
+    },
+    user: {
+      findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) => users.filter((user) => matches(user, where))),
+    },
+    liveChatMessage: { deleteMany: jest.fn(async () => ({ count: 7 })) },
     lessonVideo: { count: jest.fn(async () => options.lessonUses ?? 0) },
     lessonResource: { count: jest.fn(async () => 0) },
     youtubeConnection: { findUnique: jest.fn(async () => ({ channelTitle: 'قناة المنصة' })) },
-    accessGrant: { findMany: jest.fn(async () => [{ userId: STUDENT }, { userId: 'student-2' }]) },
-    enrollment: { findMany: jest.fn(async () => []) },
+    accessGrant: {
+      findMany: jest.fn(async ({ where, distinct }: { where: Record<string, unknown>; distinct?: string[] }) => {
+        const found = grants.filter((row) => matches(row as unknown as Row, where));
+        return distinct ? [...new Map(found.map((row) => [row.userId, row])).values()] : found;
+      }),
+    },
     notification: {
       createMany: jest.fn(async ({ data }: { data: typeof notifications }) => {
         notifications.push(...data);
@@ -132,34 +237,37 @@ function kit(options: { channel?: boolean; access?: string[]; routes?: [RegExp, 
     client: jest.fn(() => ({ clientId: 'c', clientSecret: 's', redirectUri: 'r' })),
     withAccess: jest.fn(async <T>(work: (token: string) => Promise<T>) => work('access-token')),
   };
-  const access = new Set(options.access ?? []);
-  const entitlement = {
-    resolveCourseAccess: jest.fn(async (userId: string, courseId: string) =>
-      access.has(`${userId}:${courseId}`) ? { allowed: true } : { allowed: false, reason: 'no_grant' },
-    ),
-  };
   const audit = { record: jest.fn(async () => ({ id: 1n, prevHash: null, hash: 'h' })) };
   const announce = { announceAll: jest.fn(async () => undefined) };
   const storage = { deletePrefix: jest.fn(async () => undefined) };
-  const mirror = { publicUrl: 'https://vtest.example', enabled: true, objectStorage: storage };
+  const mirror = { publicUrl: 'https://vtest.example', enabled: options.mirrorEnabled ?? true, objectStorage: storage };
   const store = new Map<string, string>();
   const redis = {
     get: jest.fn(async (key: string) => store.get(key) ?? null),
     set: jest.fn(async (key: string, value: string) => void store.set(key, value)),
     del: jest.fn(async (key: string) => void store.delete(key)),
+    incrby: jest.fn(async (key: string, by: number) => {
+      const next = Number(store.get(key) ?? 0) + by;
+      store.set(key, String(next));
+      return next;
+    }),
+    expire: jest.fn(async () => 1),
   };
+  const signature = { detect: jest.fn(async () => ({ mime: 'image/png', ext: 'png' })) };
+  const realtime = { publish: jest.fn(async () => undefined) };
 
   const service = new LiveService(
     prisma as unknown as PrismaService,
     audit as unknown as AuditService,
     announce as unknown as NotificationsService,
-    entitlement as unknown as EntitlementService,
     connection as unknown as YoutubeConnectionService,
     new YoutubeApiClient(fetchFn),
     mirror as unknown as VideoMirrorService,
     redis as unknown as never,
+    signature as unknown as never,
+    realtime as unknown as never,
   );
-  return { service, prisma, sessions, calls, audit, announce, storage, notifications, entitlement, redis };
+  return { service, prisma, sessions, calls, audit, announce, storage, notifications, redis, realtime, store, grants };
 }
 
 /** The three calls `create` makes, answered the way YouTube does. */
@@ -175,6 +283,8 @@ const CREATE_ROUTES: [RegExp, Handler][] = [
     }),
   ],
   [/^POST \/youtube\/v3\/liveBroadcasts\/bind$/, () => ({ json: { id: 'bcast111111' } })],
+  [/^GET \/youtube\/v3\/videos$/, (call) => (call.url.searchParams.get('part') === 'snippet' ? { json: { items: [{ id: 'bcast111111', snippet: { title: 't', categoryId: '22', defaultLanguage: 'ar' } }] } } : undefined)],
+  [/^PUT \/youtube\/v3\/videos$/, () => ({ json: { id: 'bcast111111' } })],
 ];
 
 const createInput = (over: Record<string, unknown> = {}) => ({
@@ -278,7 +388,10 @@ describe('LiveService.refreshDue', () => {
   ];
 
   it('goes live, tells every grant holder ONCE, and never again on the next look', async () => {
-    const { service, sessions, notifications } = kit({ routes: lookRoutes('live') });
+    const { service, sessions, notifications } = kit({
+      routes: lookRoutes('live'),
+      access: [`${STUDENT}:${COURSE_A}`, `student-2:${COURSE_A}`],
+    });
     const created = await service.create(createInput(), 'admin-1');
 
     await service.refreshDue([...sessions.values()] as never, 0);
@@ -443,6 +556,19 @@ describe('LiveService — review fixes', () => {
     expect(k.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'live:delete', metadata: expect.objectContaining({ keptForLessons: true }) }));
   });
 
+  it('takes the chat with the recording — students’ words and the mute list', async () => {
+    const k = kit({ lessonUses: 1, routes: [...CREATE_ROUTES, [/^DELETE \/youtube\/v3\/liveStreams$/, () => ({ status: 204 })]] });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, mutedUserIds: [STUDENT] });
+    deletable(k, created.id);
+
+    await new LiveSweeper(k.service).sweep();
+    expect(k.prisma.liveChatMessage.deleteMany).toHaveBeenCalledWith({ where: { liveId: created.id } });
+    expect(k.sessions.get(created.id)!.mutedUserIds).toEqual([]);
+    expect(k.realtime.publish).toHaveBeenCalledWith(created.id, { type: 'clear' });
+    expect(k.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'live:delete', metadata: expect.objectContaining({ chatMessagesDeleted: 7 }) }));
+  });
+
   it('tells «مدرّس المادة» grant holders too', async () => {
     const k = kit({
       routes: [
@@ -467,10 +593,10 @@ describe('LiveService — review fixes', () => {
 
     await k.service.nowFor(STUDENT);
     const reads = k.prisma.liveSession.findMany.mock.calls.length;
-    const checks = k.entitlement.resolveCourseAccess.mock.calls.length;
+    const checks = k.prisma.accessGrant.findMany.mock.calls.length;
     await k.service.nowFor(STUDENT);
     expect(k.prisma.liveSession.findMany.mock.calls.length).toBe(reads);
-    expect(k.entitlement.resolveCourseAccess.mock.calls.length).toBe(checks);
+    expect(k.prisma.accessGrant.findMany.mock.calls.length).toBe(checks);
 
     await k.service.create(createInput(), 'admin-1');
     expect(k.redis.del).toHaveBeenCalledWith('live:now:rows');
@@ -479,6 +605,398 @@ describe('LiveService — review fixes', () => {
   it('costs no entitlement check at all when nothing is on', async () => {
     const k = kit();
     expect((await k.service.nowFor(STUDENT)).items).toEqual([]);
-    expect(k.entitlement.resolveCourseAccess).not.toHaveBeenCalled();
+    expect(k.prisma.accessGrant.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('LiveService — settings (phase 2)', () => {
+  /** What YouTube holds — including choices made in Studio that a blind update would wipe. */
+  const ON_YOUTUBE = {
+    id: 'bcast111111',
+    snippet: { title: 'من استوديو', description: 'وصف من الاستوديو', scheduledStartTime: '2026-12-10T18:00:00Z', scheduledEndTime: '2026-12-10T20:00:00Z', liveChatId: 'chat-1' },
+    status: { lifeCycleStatus: 'ready', privacyStatus: 'unlisted' },
+    contentDetails: {
+      boundStreamId: 'stream-1',
+      boundStreamLastUpdateTimeMs: '2026-12-10T17:00:00Z',
+      monitorStream: { enableMonitorStream: false, broadcastStreamDelayMs: 0, embedHtml: '<iframe>' },
+      enableEmbed: true,
+      enableDvr: true,
+      recordFromStart: true,
+      enableClosedCaptions: true,
+      closedCaptionsType: 'closedCaptionsHttpPost',
+      latencyPreference: 'low',
+      enableLowLatency: true,
+      enableAutoStart: false,
+      enableAutoStop: true,
+      projection: 'rectangular',
+    },
+  };
+  const UPDATE_ROUTES: [RegExp, Handler][] = [
+    ...CREATE_ROUTES,
+    [/^GET \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { items: [ON_YOUTUBE] } })],
+    [/^PUT \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { id: 'bcast111111' } })],
+    [/^POST \/upload\/youtube\/v3\/thumbnails\/set$/, () => ({ json: {} })],
+  ];
+  /** The status look sees the broadcast complete; the merge-read gets the full broadcast. */
+  const ENDING_ROUTES = (): [RegExp, Handler][] => [
+    [
+      /^GET \/youtube\/v3\/liveBroadcasts$/,
+      (call) =>
+        call.url.searchParams.get('id') === 'bcast111111'
+          ? { json: { items: [{ ...ON_YOUTUBE, status: { lifeCycleStatus: 'complete', privacyStatus: 'unlisted' } }] } }
+          : undefined,
+    ],
+    [/^GET \/youtube\/v3\/liveStreams$/, () => ({ json: { items: [] } })],
+    [/^DELETE \/youtube\/v3\/liveStreams$/, () => ({ status: 204 })],
+    ...UPDATE_ROUTES,
+  ];
+
+  it('files a new broadcast under «Education», keeping the video’s other snippet fields', async () => {
+    const k = kit({ routes: CREATE_ROUTES });
+    await k.service.create(createInput(), 'admin-1');
+    const put = k.calls.find((call) => call.method === 'PUT' && call.url.pathname === '/youtube/v3/videos')!;
+    expect(put.url.searchParams.get('part')).toBe('snippet');
+    expect(put.body).toMatchObject({ snippet: { categoryId: '27', defaultLanguage: 'ar' } });
+    expect(put.body).not.toHaveProperty('status');
+  });
+
+  it('sends privacy and DVR in ONE broadcast update, always with embed on, and never touches the video status', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    const updated = await k.service.updateSettings(created.id, { privacy: 'public', enableDvr: false });
+
+    const sent = k.calls.slice(before).filter((call) => call.method === 'PUT');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url.searchParams.get('part')).toBe('status,contentDetails');
+    expect(sent[0]!.url.pathname).toBe('/youtube/v3/liveBroadcasts');
+    expect(sent[0]!.body).toMatchObject({
+      status: { privacyStatus: 'public' },
+      contentDetails: { enableDvr: false, enableEmbed: true, monitorStream: { enableMonitorStream: false } },
+    });
+    expect(updated.settings.privacy).toBe('public');
+    expect(updated.shareUrl).toBe('https://youtu.be/bcast111111');
+  });
+
+  it('refuses latency once the broadcast is on air, before calling YouTube', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, status: 'live' });
+    const before = k.calls.length;
+    const error = await k.service.updateSettings(created.id, { latency: 'normal' }).catch((caught: unknown) => caught);
+    expect((error as HttpException).getResponse()).toMatchObject({ code: 'live_locked_setting' });
+    expect(k.calls.length).toBe(before);
+  });
+
+  it('writes tags through the video snippet, read-modify-write', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    await k.service.updateSettings(created.id, { tags: ['بايثون', 'مراجعة'], categoryId: '28' });
+    const put = k.calls.slice(before).find((call) => call.method === 'PUT' && call.url.pathname === '/youtube/v3/videos')!;
+    expect(put.body).toMatchObject({ snippet: { tags: ['بايثون', 'مراجعة'], categoryId: '28', defaultLanguage: 'ar' } });
+  });
+
+  it('platform-only switches cost no YouTube call, and the chat switch reaches open streams', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    await k.service.updateSettings(created.id, { chatEnabled: false, youtubeChatIn: true, deleteAfterHours: 8 });
+    expect(k.calls.length).toBe(before);
+    expect(k.realtime.publish).toHaveBeenCalledWith(created.id, { type: 'enabled', enabled: false });
+  });
+
+  it('switches the recording’s privacy at the end when asked', async () => {
+    const k = kit({ routes: ENDING_ROUTES() });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, privacyAfterEnd: 'public' });
+    await k.service.refreshDue([...k.sessions.values()] as never, 0);
+    expect(k.sessions.get(created.id)!.privacy).toBe('public');
+  });
+
+  it('merges a change over what YouTube holds and sends each touched part WHOLE — Studio edits survive', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    await k.service.updateSettings(created.id, { enableDvr: false, title: 'عنوان جديد' });
+
+    const read = k.calls.slice(before).find((call) => call.method === 'GET' && call.url.pathname === '/youtube/v3/liveBroadcasts');
+    expect(read?.url.searchParams.get('part')).toBe('snippet,status,contentDetails');
+    const put = k.calls.slice(before).find((call) => call.method === 'PUT' && call.url.pathname === '/youtube/v3/liveBroadcasts')!;
+    expect(put.url.searchParams.get('part')).toBe('snippet,contentDetails');
+    expect(put.body).toEqual({
+      id: 'bcast111111',
+      snippet: {
+        title: 'عنوان جديد',
+        description: 'وصف من الاستوديو',
+        scheduledStartTime: '2026-12-10T18:00:00Z',
+        scheduledEndTime: '2026-12-10T20:00:00Z',
+      },
+      contentDetails: {
+        monitorStream: { enableMonitorStream: false, broadcastStreamDelayMs: 0 },
+        enableEmbed: true,
+        enableDvr: false,
+        recordFromStart: true,
+        enableClosedCaptions: true,
+        closedCaptionsType: 'closedCaptionsHttpPost',
+        latencyPreference: 'low',
+        enableLowLatency: true,
+        enableAutoStart: false,
+        enableAutoStop: true,
+        projection: 'rectangular',
+      },
+    });
+  });
+
+  it('a category-only save keeps the description and tags YouTube already has', async () => {
+    const k = kit({
+      routes: [
+        [/^GET \/youtube\/v3\/videos$/, () => ({ json: { items: [{ id: 'bcast111111', snippet: { title: 'من استوديو', description: 'وصف من الاستوديو', tags: ['قديم'], categoryId: '27' } }] } })],
+        ...UPDATE_ROUTES,
+      ],
+    });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    await k.service.updateSettings(created.id, { categoryId: '28' });
+    const sent = k.calls.slice(before).filter((call) => call.method === 'PUT');
+    expect(sent).toHaveLength(1); // the video only — the broadcast did not change
+    expect(sent[0]!.body).toMatchObject({ snippet: { title: 'من استوديو', description: 'وصف من الاستوديو', tags: ['قديم'], categoryId: '28' } });
+  });
+
+  it('keeps what reached YouTube when the second call fails, and says what did not save', async () => {
+    const k = kit({ routes: [[/^PUT \/youtube\/v3\/videos$/, () => ({ status: 400, json: { error: { message: 'bad tags', errors: [{ reason: 'invalidTags' }] } } })], ...UPDATE_ROUTES] });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const error = await k.service.updateSettings(created.id, { privacy: 'public', tags: ['x'] }).catch((caught: unknown) => caught);
+    expect((error as HttpException).getResponse()).toMatchObject({ code: 'live_partial_save' });
+    expect(k.sessions.get(created.id)).toMatchObject({ privacy: 'public', tags: [] });
+  });
+
+  it('locks DVR once the broadcast is on air', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, status: 'live' });
+    const error = await k.service.updateSettings(created.id, { enableDvr: false }).catch((caught: unknown) => caught);
+    expect((error as HttpException).getResponse()).toMatchObject({ code: 'live_locked_setting' });
+  });
+
+  it('refuses «خاص» while students still watch through YouTube, and on a stack without the R2 copy', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const before = k.calls.length;
+    const live = await k.service.updateSettings(created.id, { privacy: 'private' }).catch((caught: unknown) => caught);
+    expect((live as HttpException).getResponse()).toMatchObject({ code: 'live_private_wait_copy' });
+
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, status: 'ended', mirrorStatus: 'ready' });
+    expect((await k.service.updateSettings(created.id, { privacy: 'private' })).settings.privacy).toBe('private');
+
+    const bare = kit({ routes: UPDATE_ROUTES, mirrorEnabled: false });
+    const other = await bare.service.create(createInput(), 'admin-1');
+    const refused = await bare.service.updateSettings(other.id, { privacyAfterEnd: 'private' }).catch((caught: unknown) => caught);
+    expect((refused as HttpException).getResponse()).toMatchObject({ code: 'live_private_no_mirror' });
+    expect(k.calls.slice(before).filter((call) => call.method === 'PUT' && call.url.pathname === '/youtube/v3/liveBroadcasts')).toHaveLength(1);
+  });
+
+  it('«بعد ما يخلص ← خاص» waits for the R2 copy, then applies by itself', async () => {
+    const k = kit({ routes: ENDING_ROUTES() });
+    const created = await k.service.create(createInput(), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, privacyAfterEnd: 'private' });
+    await k.service.refreshDue([...k.sessions.values()] as never, 0);
+    // Ended, the copy pending: still unlisted, so the mirror can fetch it and the embed plays.
+    expect(k.sessions.get(created.id)).toMatchObject({ status: 'ended', privacy: 'unlisted', mirrorStatus: 'pending' });
+    expect(await k.service.applyDeferredPrivacy()).toBe(0);
+
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, mirrorStatus: 'ready' });
+    expect(await k.service.applyDeferredPrivacy()).toBe(1);
+    expect(k.sessions.get(created.id)!.privacy).toBe('private');
+  });
+
+  it('sets a thumbnail from the bytes, not the name', async () => {
+    const k = kit({ routes: UPDATE_ROUTES });
+    const created = await k.service.create(createInput(), 'admin-1');
+    const updated = await k.service.setThumbnail(created.id, { buffer: Buffer.from('x'), size: 1 });
+    expect(updated.settings.thumbnailSetAt).not.toBeNull();
+  });
+});
+
+describe('LiveService — «مين يتفرّج» (per-broadcast audience)', () => {
+  const PAST = new Date(Date.now() - 3_600_000);
+  const make = async (k: ReturnType<typeof kit>, input: Record<string, unknown>, patch: Record<string, unknown> = { status: 'live' }) => {
+    const created = await k.service.create(createInput(input), 'admin-1');
+    k.sessions.set(created.id, { ...k.sessions.get(created.id)!, ...patch });
+    return created.id;
+  };
+  const canWatch = (k: ReturnType<typeof kit>, id: string, userId = STUDENT) =>
+    k.service.watch({ id: userId, role: 'student' }, id).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof ForbiddenException) return false;
+        throw error;
+      },
+    );
+  const notified = async (k: ReturnType<typeof kit>) => {
+    await k.service.refreshDue([...k.sessions.values()] as never, 0);
+    await new Promise((resolve) => setImmediate(resolve));
+    return k.notifications.map((item) => item.userId).sort();
+  };
+  const liveRoutes: [RegExp, Handler][] = [
+    ...CREATE_ROUTES,
+    [/^GET \/youtube\/v3\/liveBroadcasts$/, () => ({ json: { items: [{ id: 'bcast111111', status: { lifeCycleStatus: 'live' } }] } })],
+    [/^GET \/youtube\/v3\/liveStreams$/, () => ({ json: { items: [] } })],
+  ];
+
+  it('defaults to course subscribers, with no month', async () => {
+    const k = kit({ routes: CREATE_ROUTES });
+    const id = await make(k, {});
+    expect(k.sessions.get(id)).toMatchObject({ audience: 'subscribers', audienceMonthId: null, courseIds: [COURSE_A] });
+    const [admin] = (await k.service.state(false)).sessions;
+    expect(admin!.settings).toMatchObject({ audience: 'subscribers', audienceMonthId: null });
+    expect(admin!.audienceMonth).toBeNull();
+  });
+
+  describe('subscribers', () => {
+    it('turns away a past month buyer — month grants never expire, so they used to get in forever', async () => {
+      const k = kit({ routes: liveRoutes, grants: [grant(STUDENT, 'course_month', { courseId: COURSE_A, monthId: MONTH_1 })] });
+      const id = await make(k, { courseIds: [COURSE_A] }, { status: 'waiting' });
+      expect(await canWatch(k, id)).toBe(false);
+      expect((await k.service.nowFor(STUDENT)).items).toEqual([]);
+      expect(await notified(k)).toEqual([]);
+    });
+
+    it('lets in a full-course, term or «مدرّس المادة» subscriber — and tells exactly them', async () => {
+      const k = kit({
+        routes: liveRoutes,
+        grants: [
+          grant('full', 'course', { courseId: COURSE_A }),
+          grant('term', 'term', { courseId: COURSE_A, termId: TERM_1 }),
+          grant('teacher', 'subject_teacher', { subjectId: 'subject-1' }),
+          grant('lapsed', 'course', { courseId: COURSE_A, validUntil: PAST }),
+          grant('revoked', 'term', { courseId: COURSE_A, termId: TERM_2, revokedAt: PAST }),
+          grant('other', 'course', { courseId: COURSE_B }),
+          grant('month', 'course_month', { courseId: COURSE_A, monthId: MONTH_1 }),
+        ],
+      });
+      const id = await make(k, { courseIds: [COURSE_A] }, { status: 'waiting' });
+      for (const user of ['full', 'term', 'teacher']) expect(await canWatch(k, id, user)).toBe(true);
+      for (const user of ['lapsed', 'revoked', 'other', 'month']) expect(await canWatch(k, id, user)).toBe(false);
+      expect(await notified(k)).toEqual(['full', 'teacher', 'term']);
+    });
+
+    it('opens a free course to the platform-wide grant', async () => {
+      const k = kit({ routes: CREATE_ROUTES, grants: [grant(STUDENT, 'platform')] });
+      expect(await canWatch(k, await make(k, { courseIds: [COURSE_FREE] }))).toBe(true);
+      expect(await canWatch(k, await make(k, { courseIds: [COURSE_A] }))).toBe(false);
+    });
+
+    it('refuses to be made with no course', async () => {
+      const k = kit({ routes: CREATE_ROUTES });
+      const caught = await k.service.create(createInput({ courseIds: [] }), 'admin-1').catch((error: unknown) => error);
+      expect((caught as HttpException).getResponse()).toMatchObject({ code: 'live_need_course' });
+      expect(k.calls).toHaveLength(0);
+    });
+  });
+
+  describe('everyone', () => {
+    it('lets any signed-in account in without reading a single grant, and tells every student', async () => {
+      const k = kit({ routes: liveRoutes, students: [STUDENT, 'student-2', 'student-3'] });
+      const id = await make(k, { audience: 'everyone', courseIds: [] }, { status: 'waiting' });
+      expect(await canWatch(k, id)).toBe(true);
+      expect((await k.service.nowFor(STUDENT)).items.map((item) => item.id)).toEqual([id]);
+      expect(k.prisma.accessGrant.findMany).not.toHaveBeenCalled();
+      expect(await notified(k)).toEqual([STUDENT, 'student-2', 'student-3']);
+      expect(k.prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { role: 'student' } }));
+    });
+  });
+
+  describe('month', () => {
+    const grants = () => [
+      grant('m1', 'course_month', { courseId: COURSE_A, monthId: MONTH_1 }),
+      grant('m2', 'course_month', { courseId: COURSE_A, monthId: MONTH_2 }),
+      grant('m1-revoked', 'course_month', { courseId: COURSE_A, monthId: MONTH_1, revokedAt: PAST }),
+      grant('term2', 'term', { courseId: COURSE_A, termId: TERM_2 }),
+      grant('term1', 'term', { courseId: COURSE_A, termId: TERM_1 }),
+      grant('full', 'course', { courseId: COURSE_A }),
+      grant('other-course', 'course', { courseId: COURSE_B }),
+    ];
+
+    it('takes the month’s own course, whatever courses were sent', async () => {
+      const k = kit({ routes: CREATE_ROUTES });
+      const id = await make(k, { audience: 'month', audienceMonthId: MONTH_1, courseIds: [COURSE_B] });
+      expect(k.sessions.get(id)).toMatchObject({ audience: 'month', audienceMonthId: MONTH_1, courseIds: [COURSE_A] });
+      const [admin] = (await k.service.state(false)).sessions;
+      expect(admin!.audienceMonth).toEqual({ id: MONTH_1, title: 'الشهر الأول' });
+    });
+
+    it('admits that month’s buyers and the subscriptions covering it — nobody else', async () => {
+      const k = kit({ routes: liveRoutes, grants: grants() });
+      const id = await make(k, { audience: 'month', audienceMonthId: MONTH_1 }, { status: 'waiting' });
+      for (const user of ['m1', 'term2', 'full']) expect(await canWatch(k, id, user)).toBe(true);
+      for (const user of ['m2', 'm1-revoked', 'term1', 'other-course']) expect(await canWatch(k, id, user)).toBe(false);
+      expect((await k.service.nowFor('m2')).items).toEqual([]);
+      expect((await k.service.nowFor('m1')).items.map((item) => item.id)).toEqual([id]);
+      expect(await notified(k)).toEqual(['full', 'm1', 'term2']);
+    });
+
+    it('a month made before terms is covered by any term of its course', async () => {
+      const k = kit({ routes: CREATE_ROUTES, grants: grants() });
+      const id = await make(k, { audience: 'month', audienceMonthId: MONTH_OLD });
+      expect(await canWatch(k, id, 'term1')).toBe(true);
+      expect(await canWatch(k, id, 'm1')).toBe(false);
+    });
+
+    it('fails closed once its month is deleted', async () => {
+      const k = kit({ routes: liveRoutes, grants: grants() });
+      const id = await make(k, { audience: 'month', audienceMonthId: MONTH_1 }, { status: 'waiting', audienceMonthId: null });
+      for (const user of ['m1', 'full', 'term2']) expect(await canWatch(k, id, user)).toBe(false);
+      expect(await notified(k)).toEqual([]);
+    });
+
+    it('refuses a month that does not exist, before YouTube is called', async () => {
+      const k = kit({ routes: CREATE_ROUTES });
+      const caught = await k.service
+        .create(createInput({ audience: 'month', audienceMonthId: '99999999-9999-4999-8999-999999999999' }), 'admin-1')
+        .catch((error: unknown) => error);
+      expect((caught as HttpException).getResponse()).toMatchObject({ code: 'live_month_missing' });
+      expect(k.calls).toHaveLength(0);
+    });
+  });
+
+  describe('changed from the settings', () => {
+    it('is ours alone: saved without a YouTube call, the banner list forgotten, a switch back drops the month', async () => {
+      const k = kit({ routes: CREATE_ROUTES, grants: [grant('m1', 'course_month', { courseId: COURSE_A, monthId: MONTH_1 })] });
+      const id = await make(k, { courseIds: [COURSE_A, COURSE_B] });
+      expect(await canWatch(k, id, 'm1')).toBe(false);
+      const before = k.calls.length;
+      k.redis.del.mockClear();
+
+      const saved = await k.service.updateSettings(id, { audience: 'month', audienceMonthId: MONTH_1 });
+      expect(k.calls.length).toBe(before);
+      expect(k.redis.del).toHaveBeenCalledWith('live:now:rows');
+      expect(saved.settings).toMatchObject({ audience: 'month', audienceMonthId: MONTH_1 });
+      expect(saved.courses.map((course) => course.id)).toEqual([COURSE_A]);
+      expect(await canWatch(k, id, 'm1')).toBe(true);
+
+      const back = await k.service.updateSettings(id, { audience: 'subscribers', courseIds: [COURSE_B] });
+      expect(back.settings).toMatchObject({ audience: 'subscribers', audienceMonthId: null });
+      expect(back.courses.map((course) => course.id)).toEqual([COURSE_B]);
+      expect(await canWatch(k, id, 'm1')).toBe(false);
+    });
+
+    it('a refused audience changes nothing — not even the fields sent with it', async () => {
+      const k = kit({ routes: CREATE_ROUTES });
+      const id = await make(k, {});
+      const caught = await k.service
+        .updateSettings(id, { chatEnabled: false, audience: 'subscribers', courseIds: [COURSE_DRAFT] })
+        .catch((error: unknown) => error);
+      expect(caught).toBeInstanceOf(HttpException);
+      expect(k.sessions.get(id)).toMatchObject({ chatEnabled: true, courseIds: [COURSE_A] });
+    });
+
+    it('opening a broadcast to everyone lets a non-subscriber into the chat door', async () => {
+      const k = kit({ routes: CREATE_ROUTES });
+      const id = await make(k, {});
+      await expect(k.service.assertCanWatch({ id: STUDENT, role: 'student' }, k.sessions.get(id) as never)).rejects.toBeInstanceOf(ForbiddenException);
+      await k.service.updateSettings(id, { audience: 'everyone' });
+      await expect(k.service.assertCanWatch({ id: STUDENT, role: 'student' }, k.sessions.get(id) as never)).resolves.toBeUndefined();
+    });
   });
 });

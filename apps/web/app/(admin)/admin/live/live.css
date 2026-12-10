@@ -31,7 +31,7 @@
   gap: 1rem;
   padding: 1.5rem 1.25rem;
   border-radius: var(--r-lg);
-  color: #fff;
+  color: var(--ink-fg);
   background:
     radial-gradient(60% 90% at 100% 0%, color-mix(in oklab, var(--viz-1) 55%, transparent) 0%, transparent 60%),
     linear-gradient(135deg, var(--viz-4) 0%, var(--viz-3) 100%);
@@ -237,7 +237,7 @@
   font-size: var(--fs-text-base);
 }
 .live-btn--primary {
-  color: #fff;
+  color: var(--ink-fg);
   background: linear-gradient(135deg, var(--viz-4) 0%, var(--viz-3) 100%);
   box-shadow: 0 6px 18px color-mix(in oklab, var(--viz-4) 35%, transparent);
 }
@@ -382,4 +382,102 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+/* ── Phase 2: the chat and the settings, folded under each broadcast ─────── */
+.live-panel {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 0.75rem;
+}
+.live-panel__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: var(--fs-text-sm);
+  font-weight: 800;
+  color: var(--n-12);
+  cursor: pointer;
+}
+.live-panel[open] > .live-panel__summary {
+  margin-block-end: 0.75rem;
+}
+.live-settings {
+  display: grid;
+  gap: 1rem;
+}
+.live-settings__grid {
+  display: grid;
+  gap: 1rem;
+}
+@container live (min-width: 40rem) {
+  .live-settings__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.live-input--area {
+  padding-block: 0.6rem;
+  resize: vertical;
+  line-height: 1.7;
+}
+.live-field--inline {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  max-inline-size: 32rem;
+}
+.live-switches {
+  display: grid;
+  gap: 0.5rem;
+}
+.live-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: var(--fs-text-sm);
+  color: var(--n-12);
+  cursor: pointer;
+}
+.live-switch input {
+  inline-size: 1.05rem;
+  block-size: 1.05rem;
+  accent-color: var(--viz-3);
+}
+.live-switch--off {
+  color: var(--n-11);
+  cursor: default;
+}
+.live-switch--compact {
+  flex: none;
+  font-size: var(--fs-text-xs);
+}
+.live-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+.live-share a {
+  color: var(--viz-3);
+  overflow-wrap: anywhere;
+}
+.live-upload {
+  position: relative;
+  justify-self: start;
+  overflow: hidden;
+}
+.live-upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.live-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--viz-3);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
