@@ -64,6 +64,22 @@ export async function getEntitlements(): Promise<Entitlements> {
      */
     return applyEntitlements(response.features);
   } catch {
+    /*
+     * The fallback is a guess, so it is held for seconds, not minutes. Under
+     * 'minutes' a teacher's stack showed the teacher DEFAULTS for a minute or
+     * more after every deploy (the build bakes this branch in, and the API
+     * boots after the web) — and a feature opened for that teacher on top of
+     * the defaults, `dailyEssay` on Adel's on 2026-11-30, vanished for that
+     * long. The direction the note above weighs (defaults wider than the
+     * document) was never the only one.
+     *
+     * Multiple `cacheLife` calls keep the shortest of each field, so this
+     * narrows 'minutes' to revalidate 10 s. `expire` stays at 300 and `stale`
+     * at 300 on purpose: under `MIN_PRERENDERABLE_EXPIRE` (300 s) Next drops
+     * the entry from the static shell, and every prerendered page reading it
+     * would turn into a dynamic hole the build rejects outside <Suspense>.
+     */
+    cacheLife({ stale: 300, revalidate: 10, expire: 300 });
     return IS_AYMAN ? allEnabled() : tenantDefaults();
   }
 }
