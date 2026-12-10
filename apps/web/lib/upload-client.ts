@@ -158,6 +158,60 @@ export function post(
   });
 }
 
+/**
+ * Fire-and-forget telemetry for an upload that did NOT succeed.
+ *
+ * Until this existed a failed upload set a generic message on screen and left
+ * NO trace anywhere — so a student reporting «الصورة مش بترفع» could not be
+ * matched to a `tooLarge`, a `badType` or a dropped connection, and a
+ * device-specific failure (a locked tablet WebView, an odd HEIC) was invisible.
+ * It posts to the same `/api/errors` log the error boundary uses: `@Public()`,
+ * grouped server-side on a fingerprint, so a flood collapses into one counted
+ * row. `route` is the PAGE the student is on — a pathname, as the schema
+ * demands; the API path, the file's size/type and the reason ride in `stack`,
+ * and the browser's User-Agent is read server-side off the request header.
+ *
+ * Wrapped so that a telemetry failure can never become the student's SECOND
+ * error, on the one screen where they are trying to send money.
+ */
+function reportUploadFailure(
+  apiPath: string,
+  reason: UploadFailure,
+  original: File,
+  sentBytes: number,
+  status?: number,
+): void {
+  try {
+    const route =
+      typeof location !== 'undefined' && location.pathname.startsWith('/') ? location.pathname : '/';
+    void fetch('/api/errors', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        kind: 'client',
+        route,
+        message: `upload failed (${reason})${status ? ` http ${status}` : ''} → ${apiPath}`.slice(0, 1000),
+        // A stable per-reason digest, so every `tooLarge` groups into one row
+        // apart from every `badType` — the shape of the problem at a glance.
+        digest: `upload-${reason}`,
+        stack: JSON.stringify({
+          reason,
+          status: status ?? null,
+          apiPath,
+          fileType: original.type || null,
+          fileName: original.name,
+          originalBytes: original.size,
+          sentBytes,
+        }).slice(0, 4000),
+      }),
+    }).catch(() => {});
+  } catch {
+    /* telemetry must never break an upload */
+  }
+}
+
 async function upload<T>(
   path: string,
   file: File,
@@ -181,12 +235,20 @@ async function upload<T>(
   compress = false,
 ): Promise<UploadOutcome<T>> {
   const payload = compress ? await compressImage(file) : file;
-  if (payload.size > maxBytes) return { ok: false, reason: 'tooLarge' };
+  if (payload.size > maxBytes) {
+    reportUploadFailure(path, 'tooLarge', file, payload.size);
+    return { ok: false, reason: 'tooLarge' };
+  }
 
   const response = await post(path, payload, onProgress);
-  if (!response) return { ok: false, reason: 'network' };
+  if (!response) {
+    reportUploadFailure(path, 'network', file, payload.size);
+    return { ok: false, reason: 'network' };
+  }
   if (response.status < 200 || response.status >= 300) {
-    return { ok: false, reason: classify(response.status, response.body) };
+    const reason = classify(response.status, response.body);
+    reportUploadFailure(path, reason, file, payload.size, response.status);
+    return { ok: false, reason };
   }
 
   try {
@@ -195,6 +257,7 @@ async function upload<T>(
     // A 2xx whose body is not the shape the contract promises is a real
     // failure, not a success to paper over — the caller would otherwise store
     // an undefined storage key.
+    reportUploadFailure(path, 'failed', file, payload.size, response.status);
     return { ok: false, reason: 'failed' };
   }
 }

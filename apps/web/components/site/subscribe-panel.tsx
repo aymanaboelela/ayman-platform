@@ -1761,7 +1761,10 @@ export function SubscribePanel({
 
     const uploaded = await uploadPaymentScreenshot(file);
     if (!uploaded.ok) {
-      setError(copy.subscribe.uploadError);
+      // The specific reason, not one catch-all: a student who sent too large a
+      // photo, or lost the connection mid-upload, can act on what it says. The
+      // upload client has already logged this failure to `/api/errors`.
+      setError(copy.subscribe.uploadErrorReasons[uploaded.reason]);
       setStep('form');
       return;
     }

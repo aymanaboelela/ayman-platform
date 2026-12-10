@@ -3152,6 +3152,18 @@ export const copy = {
        ⚠️ الصيغة مش بتتهم حد. «اتبعت قبل كده» بتوصف الإيصال، و«لو كنت عايز
        نسخة تانية» بتفتح الباب اللي البيع الحقيقي بيعدّي منه بدل ما تقفله. */
     uploadError: 'مقدرناش نرفع الصورة. صورة تانية أو اتصال أقوى بالنت غالبًا بيحلّوها.',
+    /** Shown INSTEAD of `uploadError` when the upload client knows WHY it
+     *  failed — the generic sentence left a student who could have fixed it
+     *  (sent a smaller shot, waited for the connection) with nothing to act on.
+     *  Keyed on `UploadFailure` from `lib/upload-client.ts`. Wording is neutral
+     *  on purpose: `checkout-voice.spec.ts` scans this whole object. */
+    uploadErrorReasons: {
+      tooLarge: 'الصورة كبيرة شوية. صورة أصغر أو سكرين شوت للتحويل بيزبط غالبًا.',
+      badType: 'صيغة الصورة دي مش مدعومة. سكرين شوت للتحويل من الموبايل بيزبط غالبًا.',
+      unreadable: 'الصورة مش مقروءة. سكرين شوت للتحويل من الموبايل بيزبط غالبًا.',
+      network: 'النت فصل في النص. لما يرجع، الإرسال تاني بيعدّي.',
+      failed: 'مقدرناش نرفع الصورة. صورة تانية أو اتصال أقوى بالنت غالبًا بيحلّوها.',
+    },
     senderPhoneRequired: 'رقم الموبايل اللي اتحوّل منه مطلوب',
     senderPhoneInvalid: 'الرقم ده مش رقم مصري صحيح',
     screenshotRequired: 'صورة إثبات التحويل مطلوبة',
@@ -3548,6 +3560,15 @@ export const copy = {
      */
     tooManyAttempts: 'محاولات كتير ورا بعض. ثواني بس، وبعدين محاولة تانية.',
     uploadError: 'مقدرناش نرفع الصورة. صورة تانية أو اتصال أقوى بالنت غالبًا بيحلّوها.',
+    /** Same as `subscribe.uploadErrorReasons` — a WHY the student can act on,
+     *  keyed on `UploadFailure` from `lib/upload-client.ts`. Neutral wording. */
+    uploadErrorReasons: {
+      tooLarge: 'الصورة كبيرة شوية. صورة أصغر أو سكرين شوت للتحويل بيزبط غالبًا.',
+      badType: 'صيغة الصورة دي مش مدعومة. سكرين شوت للتحويل من الموبايل بيزبط غالبًا.',
+      unreadable: 'الصورة مش مقروءة. سكرين شوت للتحويل من الموبايل بيزبط غالبًا.',
+      network: 'النت فصل في النص. لما يرجع، الإرسال تاني بيعدّي.',
+      failed: 'مقدرناش نرفع الصورة. صورة تانية أو اتصال أقوى بالنت غالبًا بيحلّوها.',
+    },
     screenshotRequired: 'صورة إثبات التحويل مطلوبة',
     senderPhoneRequired: 'رقم الموبايل اللي اتحوّل منه مطلوب',
     senderPhoneInvalid: 'الرقم ده مش رقم مصري صحيح',

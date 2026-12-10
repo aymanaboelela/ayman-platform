@@ -820,7 +820,9 @@ export function BookOrderPanel({
 
     const uploaded = await uploadBookOrderScreenshot(file);
     if (!uploaded.ok) {
-      setError(c.uploadError);
+      // The specific reason, not one catch-all — see the subscribe panel. The
+      // upload client has already logged this failure to `/api/errors`.
+      setError(c.uploadErrorReasons[uploaded.reason]);
       setStep('payment');
       return;
     }
