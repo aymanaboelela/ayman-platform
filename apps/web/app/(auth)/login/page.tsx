@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { LoginLinkRefusalSchema } from '@ayman/contracts/admin/login-link';
+import { loginLinkCopy } from '@ayman/contracts/copy/login-link';
 import type { Metadata } from 'next';
 import { copy } from '@ayman/contracts';
 import { waMeHref } from '@ayman/contracts/whatsapp';
@@ -60,9 +62,11 @@ function socialErrorMessage(code: string | undefined): string | null {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; link?: string }>;
 }) {
   const params = await searchParams;
+  // «رابط دخول» that did not sign anyone in — `login-link.plugin.ts` lands here.
+  const linkRefusal = LoginLinkRefusalSchema.safeParse(params.link);
   const next = safeNext(params.next);
   const socialError = socialErrorMessage(params.error);
 
@@ -125,7 +129,24 @@ export default async function LoginPage({
         </p>
       ) : null}
 
+      {linkRefusal.success ? (
+        <p className="auth-notice" role="alert">
+          {loginLinkCopy.login.refused[linkRefusal.data]}
+        </p>
+      ) : null}
+
       <LoginTabs next={next} supportHref={supportHref} forgotHref={resetLink ? '/forgot-password' : null} />
+
+      {/* The big door. Most students signed out by the old cookie never knew
+          their password — the small «نسيت كلمة السر؟» under the field was the
+          way back and nobody saw it. Same destination, impossible to miss. */}
+      {resetLink ? (
+        <Link href="/forgot-password" className="auth-forgot-card">
+          <span className="auth-forgot-card__title">{loginLinkCopy.login.forgotTitle}</span>
+          <span className="auth-forgot-card__body">{loginLinkCopy.login.forgotBody}</span>
+          <span className="auth-forgot-card__action">{loginLinkCopy.login.forgotAction}</span>
+        </Link>
+      ) : null}
 
       <p className="auth-switch">
         {copy.auth.switch.noAccount}{' '}

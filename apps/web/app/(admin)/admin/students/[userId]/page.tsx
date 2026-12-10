@@ -21,6 +21,7 @@ import { WhatsappButton } from '@/components/admin/whatsapp-button';
 import { StudentDetailForm } from './student-detail-form';
 import { RoleChangeSection } from './role-change-section';
 import { SetPasswordSection } from './set-password-section';
+import { LoginLinkSection } from './login-link-section';
 import { CourseAccessSection } from './course-access-section';
 import { SubscriptionSection } from './subscription-section';
 import { AccountAccessSection } from './account-access-section';
@@ -306,6 +307,8 @@ export default async function StudentDetailPage({
         <div className="flex flex-col gap-6">
           {roleDoor ? <RoleChangeSection student={student} mode={roleDoor} /> : null}
           <SetPasswordSection student={student} />
+          {/* «رابط دخول» — the way back in for a student the old cookie signed out. */}
+          {can(session, 'student:set-password') ? <LoginLinkSection userId={student.id} role={student.role} /> : null}
           <CourseAccessSection userId={userId} grants={grants} closedCourses={closedCourses} />
           {/* `null` is «not yours to see», never «empty» — see
               `adminGetOrForbidden`. Rendering the section's own empty state

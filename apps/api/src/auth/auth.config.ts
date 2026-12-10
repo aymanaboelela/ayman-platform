@@ -36,6 +36,8 @@ import { loginThrottle } from './login-throttle.instance';
 import { createTurnstileCheck } from './human-check';
 import { OTP_PATHS_WITHOUT_DELIVERY } from './phone-identity';
 import { ownerSignIn } from './owner-sign-in.plugin';
+import { loginLink } from './login-link.plugin';
+import { AuditService } from '../audit/audit.service';
 import { IS_AYMAN } from '../common/tenant';
 import { attributeSignup } from '../modules/referrals/referral-attribution';
 
@@ -202,6 +204,10 @@ export const auth = betterAuth({
   rateLimit: {
     customRules: {
       '/sign-up/email': { window: 60 * 60, max: 20 },
+      // «رابط دخول» — a real student opens one link, maybe twice. Tokens are
+      // 256 random bits, so this is not what keeps them unguessable; it caps
+      // the refusal log and audit rows a script can make one address write.
+      '/login-link': { window: 60, max: 10 },
     },
   },
 
@@ -470,6 +476,18 @@ export const auth = betterAuth({
      * all, so the route does not exist there (404), not merely refuses.
      */
     ...(IS_AYMAN ? [] : [ownerSignIn({ prisma, appUrl: env.APP_URL, sessionSeconds: SESSION_SECONDS })]),
+
+    /**
+     * «رابط دخول» — a student signed out by the pre-2026-12-04 cookie bug
+     * comes back in with a one-time link from WhatsApp. Bug recovery, so
+     * every stack, no gate (`@ayman/contracts/admin/login-link`).
+     */
+    loginLink({
+      prisma,
+      appUrl: env.APP_URL,
+      audit: new AuditService(prisma as never),
+      recordDevice: (input) => sessionDeviceService.recordLogin(input),
+    }),
   ],
 
   advanced: {

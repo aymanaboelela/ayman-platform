@@ -31,6 +31,7 @@ import { PlayerModule } from '../modules/player/player.module';
 import { DashboardModule } from '../modules/dashboard/dashboard.module';
 import { GuardianModule } from '../modules/guardian/guardian.module';
 import { PasswordResetModule } from '../modules/password-reset/password-reset.module';
+import { LoginLinkModule } from '../modules/login-link/login-link.module';
 import { UnlockCodesModule } from '../modules/unlock-codes/unlock-codes.module';
 import { CentersModule } from '../modules/centers/centers.module';
 import { CenterReservationsModule } from '../modules/center-reservations/center-reservations.module';
@@ -377,6 +378,9 @@ describe('authorization matrix (every route Plan 5 does not already cover)', () 
         // CI sets no `WA_SERVICE_URL`, so every request here answers
         // `unavailable` and nothing reaches a WhatsApp socket.
         PasswordResetModule,
+        // «رابط دخول» — same shape: no `WA_SERVICE_URL` in CI, so a send that
+        // gets past the guard answers `unavailable` and mints nothing.
+        LoginLinkModule,
         // «أكواد الفتح» — موديول كامل لنفس السبب اللي فوق: `UnlockAttemptsService`
         // محتاج ريديس، والموديول بيجيبه من غير ما الفيكستشر يعرف.
         UnlockCodesModule,
@@ -2149,6 +2153,21 @@ describe('authorization matrix (every route Plan 5 does not already cover)', () 
     // different authority from correcting a profile field.
     { label: 'student set-password: anonymous', method: 'post', path: () => `/api/admin/students/${studentId}/set-password`, actor: 'anonymous', status: 401 },
     { label: 'student set-password: student', method: 'post', path: () => `/api/admin/students/${studentId}/set-password`, actor: 'student', status: 403 },
+    /*
+     * «رابط دخول». Both sends need `student:set-password` — the permission
+     * that already means «may give a way into a student's account». The list
+     * is `student:read`. The admin rows reach the service: with no device in
+     * CI the single send answers `unavailable`, and the bulk one finds nobody
+     * signed out by the old cookie in a fixture database (`queued: 0`).
+     */
+    { label: 'login-link send: anonymous', method: 'post', path: () => `/api/admin/students/${studentId}/login-link`, actor: 'anonymous', status: 401 },
+    { label: 'login-link send: student', method: 'post', path: () => `/api/admin/students/${studentId}/login-link`, actor: 'student', status: 403 },
+    { label: 'login-link send: admin', method: 'post', path: () => `/api/admin/students/${studentId}/login-link`, actor: 'admin', status: 200 },
+    { label: 'login-link logged-out list: anonymous', method: 'get', path: () => '/api/admin/login-links/logged-out', actor: 'anonymous', status: 401 },
+    { label: 'login-link logged-out list: student', method: 'get', path: () => '/api/admin/login-links/logged-out', actor: 'student', status: 403 },
+    { label: 'login-link logged-out list: admin', method: 'get', path: () => '/api/admin/login-links/logged-out?withinDays=3', actor: 'admin', status: 200 },
+    { label: 'login-link bulk: anonymous', method: 'post', path: () => '/api/admin/login-links/bulk', actor: 'anonymous', status: 401, body: () => ({ withinDays: 0 }) },
+    { label: 'login-link bulk: student', method: 'post', path: () => '/api/admin/login-links/bulk', actor: 'student', status: 403, body: () => ({ withinDays: 0 }) },
 
     /*
      * `staff:set-password` — الباب المقابل على المساعدين. في أساس كل

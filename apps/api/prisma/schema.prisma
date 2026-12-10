@@ -6271,6 +6271,9 @@ model MarketingCampaign {
   audience Json
   /// «كود خصم لكل يوم» — `DailyCouponSchema` in the contracts, or NULL.
   dailyCoupon Json? @map("daily_coupon")
+  /// «رابط دخول» — each recipient gets their own one-time sign-in link,
+  /// minted at send time (`modules/login-link`). See the migration.
+  loginLink Boolean @default(false) @map("login_link")
 
   minDelaySeconds   Int @default(30) @map("min_delay_seconds")
   maxDelaySeconds   Int @default(90) @map("max_delay_seconds")
