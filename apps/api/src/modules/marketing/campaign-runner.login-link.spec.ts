@@ -123,7 +123,9 @@ describe('CampaignRunner — login-link campaigns', () => {
     expect(phone).toBe('+201111111111');
     const token = /token=([A-Za-z0-9_-]{43})/.exec(text)?.[1];
     expect(token).toBeDefined();
-    expect(text).toContain('https://platform.example/api/auth/login-link?token=');
+    // On the stack's own origin — whatever APP_URL this run has: the block
+    // above only fills it when unset (`??=`), and CI sets it to localhost.
+    expect(text).toContain(new URL('/api/auth/login-link?token=', process.env.APP_URL).toString());
     // Stored hashed and live, bound to the recipient's account.
     expect(verifications.get(loginLinkRowId(hashLoginLinkToken(token!)))).toMatchObject({ identifier: LOGIN_LINK_LIVE, value: 'u1' });
     expect(recipientUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'sent' }) }));
