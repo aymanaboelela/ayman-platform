@@ -41,7 +41,7 @@ import { PracticeService } from './practice.service';
  * The same budget as `NEWS_THROTTLE`, for the same observed failure: `next
  * build` statically generates one page per set via `generateStaticParams`,
  * firing every read concurrently from one machine, and the default `10/1s`
- * would fail the build past ten lessons. Scoped to the two `@Public()` reads;
+ * would fail the build past ten lessons. Scoped to the `@Public()` list;
  * the admin routes keep the default budget.
  */
 const PRACTICE_THROTTLE = {
@@ -75,13 +75,19 @@ export class PracticeController {
   }
 
   /**
-   * Public: one set, key included. A malformed segment 404s like a missing
-   * set rather than 400ing — from outside, «no such quiz» is the only answer.
+   * One set, key included — SIGNED-IN visitors only (owner, 2026-12-11:
+   * «الزائر من برا لازم يسجل دخول/يعمل حساب الأول قبل ما يبدأ الاختبار»).
+   * The list above stays public for the SEO pages; the questions and their
+   * answers are the part a visitor creates an account to get, so no anonymous
+   * read may hand them out — the web fetches this from the browser after the
+   * start button, never during a server render. Any role passes: the gate is
+   * «has an account», not «has paid».
+   *
+   * A malformed segment 404s like a missing set rather than 400ing — from
+   * outside, «no such quiz» is the only answer.
    */
-  @Public()
-  @Throttle(PRACTICE_THROTTLE)
   @Get('practice/sets/:year/:track/:lessonCode')
-  async onePublic(
+  async oneSignedIn(
     @Param('year') year: string,
     @Param('track') track: string,
     @Param('lessonCode') lessonCode: string,

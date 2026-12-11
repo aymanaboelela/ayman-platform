@@ -4,6 +4,7 @@ import {
   BookMarked,
   BookOpen,
   CalendarCheck,
+  ClipboardCheck,
   Crown,
   FileText,
   Flame,
@@ -148,6 +149,14 @@ export const STUDENT_NAV: readonly StudentNavItem[] = [
    * لوحده ساعتها (نفس بوابة «ساحة التحدي»).
    */
   { href: '/mistakes', labelAr: copy.nav.mistakes, icon: NotebookPen, flag: 'mistakes.enabled', group: 'study' },
+  /*
+   * «اختبارات مجانية» (owner, 2026-12-11: students never found them). The
+   * shell's twin of the public `/practice` — the student's own year and track,
+   * a button per lesson — the way `/files` twins `/pdfs`. `flag` carries
+   * `practiceIsOpen()`, not the raw flag, so a teacher with the flag on and
+   * nothing published gets no row.
+   */
+  { href: '/free-tests', labelAr: copy.nav.practice, icon: ClipboardCheck, flag: 'practice.enabled', group: 'study' },
   /* «ملاحظاتي» — the other study notebook, beside «غلطاتي». */
   { href: '/notes', labelAr: copy.nav.notes, icon: StickyNote, feature: 'lessonNotes', group: 'study' },
   { href: '/cards', labelAr: copy.nav.cards, icon: Layers, feature: 'flashCards', group: 'study' },

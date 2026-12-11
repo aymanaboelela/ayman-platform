@@ -2701,8 +2701,14 @@ describe('authorization matrix (every route Plan 5 does not already cover)', () 
     // «اختبارات مجانية» — two public reads, and the admin side on the question
     // bank's own permissions (`question:read` / `question:write`).
     { label: 'practice public list: anonymous', method: 'get', path: () => '/api/practice/sets', actor: 'anonymous', status: 200 },
-    { label: 'practice public set: anonymous, no such lesson', method: 'get', path: () => '/api/practice/sets/1/arabic/99-99', actor: 'anonymous', status: 404 },
-    { label: 'practice public set: anonymous, a DRAFT set', method: 'get', path: () => `/api/practice/sets/2/languages/${practiceLessonCode}`, actor: 'anonymous', status: 404 },
+    // The set itself — questions AND key — is for signed-in visitors only
+    // (2026-12-11): an anonymous read is a 401 whether the lesson exists or
+    // not, and a student gets past the session gate to the service's own
+    // «published only» filter.
+    { label: 'practice set: anonymous', method: 'get', path: () => '/api/practice/sets/1/arabic/99-99', actor: 'anonymous', status: 401 },
+    { label: 'practice set: anonymous, a DRAFT set', method: 'get', path: () => `/api/practice/sets/2/languages/${practiceLessonCode}`, actor: 'anonymous', status: 401 },
+    { label: 'practice set: student, no such lesson', method: 'get', path: () => '/api/practice/sets/1/arabic/99-99', actor: 'student', status: 404 },
+    { label: 'practice set: student, a DRAFT set', method: 'get', path: () => `/api/practice/sets/2/languages/${practiceLessonCode}`, actor: 'student', status: 404 },
     { label: 'practice admin list: anonymous', method: 'get', path: () => '/api/admin/practice/sets', actor: 'anonymous', status: 401 },
     { label: 'practice admin list: student', method: 'get', path: () => '/api/admin/practice/sets', actor: 'student', status: 403 },
     { label: 'practice admin list: admin', method: 'get', path: () => '/api/admin/practice/sets', actor: 'admin', status: 200 },
@@ -4054,11 +4060,10 @@ describe('authorization matrix (every route Plan 5 does not already cover)', () 
           'GET /api/pdfs/:slug/download',
           // The same file `inline`, framed by the student shell's reader.
           'GET /api/pdfs/:slug/view',
-          // «اختبارات مجانية». Reads only — grading happens in the visitor's
-          // browser and nothing is written back — and the service filters
-          // `published: true` in SQL, so a draft set is unreachable.
+          // «اختبارات مجانية» — the LIST only (titles and counts, for the SEO
+          // pages). The service filters `published: true` in SQL. The set
+          // with its questions and key needs a session since 2026-12-11.
           'GET /api/practice/sets',
-          'GET /api/practice/sets/:year/:track/:lessonCode',
           // «قسم الكتب». A shop window: the whole point of the page is that a
           // stranger who tapped a link in a bio can read it. Reads only, and
           // the service filters `isActive: true` in SQL, so a withdrawn title

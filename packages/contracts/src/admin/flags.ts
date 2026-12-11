@@ -63,7 +63,7 @@ export const FLAG_DECLARATIONS = [
    */
   {
     key: 'practice.enabled',
-    descriptionAr: 'اختبارات مجانية من غير تسجيل على كل درس',
+    descriptionAr: 'اختبارات مجانية على كل درس (بحساب مجاني)',
     defaultValue: true,
     defaultForTenant: false,
   },

@@ -7,8 +7,14 @@ import { practiceCopy as p } from '@ayman/contracts/copy/practice';
 import { arabicCount } from '@ayman/contracts/arabic-count';
 import { quizExperience } from '@ayman/contracts/copy/quiz-experience';
 import { optionLetter } from '@/components/quiz/option-letter';
-import type { PracticePublicSet } from '@ayman/contracts/practice';
+import {
+  PracticePublicSetSchema,
+  type PracticePublicSet,
+  type PracticePublicSetSummary,
+} from '@ayman/contracts/practice';
+import { apiFetch } from '@/lib/api';
 import { bestKey, percent, practiceBand, recordBest, shuffledOrder } from '@/lib/practice/grade';
+import { PRACTICE_START_PARAM, practiceGateHref, practicePath, practiceSetApiPath } from '@/lib/practice/paths';
 import { usePracticeBest } from './use-practice-best';
 
 const fill = (template: string, values: Record<string, string | number>) =>
@@ -38,24 +44,77 @@ function serve(question: PracticeQuestion, english: boolean): Served {
 
 type Phase = 'intro' | 'running' | 'done';
 
+/** What asking for the questions came back with. */
+export type PracticeLoad =
+  | { kind: 'ok'; set: PracticePublicSet }
+  /** No session: the visitor signs up first (owner, 2026-12-11). */
+  | { kind: 'signin' }
+  | { kind: 'failed' };
+
+/**
+ * The questions and their key — a SIGNED-IN read since 2026-12-11, made from
+ * the browser so the session cookie rides along (same origin, no CORS). The
+ * page never has them in its HTML: an anonymous visitor's copy of the page has
+ * nothing in it to scrape, which is the point of the gate.
+ */
+export async function loadPracticeSet(summary: PracticePublicSetSummary): Promise<PracticeLoad> {
+  try {
+    const response = await apiFetch(practiceSetApiPath(summary.year, summary.track, summary.lessonCode), {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { accept: 'application/json' },
+    });
+    if (response.status === 401) return { kind: 'signin' };
+    if (!response.ok) return { kind: 'failed' };
+    return { kind: 'ok', set: PracticePublicSetSchema.parse(await response.json()) };
+  } catch {
+    return { kind: 'failed' };
+  }
+}
+
+/**
+ * Did the visitor arrive back from sign-up/sign-in with `?start=1`? Reads AND
+ * removes it, so a reload or a shared link does not start a quiz by itself.
+ * `window.location` rather than `useSearchParams()`: the latter would bail the
+ * whole runner out of the prerendered page into client rendering, and the
+ * intro card is what a crawler reads.
+ */
+function consumeStartParam(): boolean {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get(PRACTICE_START_PARAM) !== '1') return false;
+  url.searchParams.delete(PRACTICE_START_PARAM);
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  return true;
+}
+
 export function PracticeRunner({
-  set,
+  summary,
   articleHref,
   courseHref,
+  load = loadPracticeSet,
 }: {
-  set: PracticePublicSet;
+  /** Title, unit and count — what the public page knows. The questions arrive on start. */
+  summary: PracticePublicSetSummary;
   articleHref: string | null;
   courseHref: string;
+  /** Injected by the tests; the page uses the real read. */
+  load?: (summary: PracticePublicSetSummary) => Promise<PracticeLoad>;
 }) {
-  const total = set.questions.length;
-  const id = bestKey(set.year, set.track, set.lessonCode);
+  /** The questions, once a signed-in start has fetched them; kept for «إعادة الاختبار». */
+  const [set, setSet] = useState<PracticePublicSet | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  /** A load in flight from EITHER path — the button or the `?start=1` auto-start (which may not set state in its effect). */
+  const inflight = useRef(false);
+  const total = set?.questions.length ?? summary.questionCount;
+  const id = bestKey(summary.year, summary.track, summary.lessonCode);
   /*
    * The Languages track is written in English. Its question text, options and
    * explanations are set LTR as a block — inside the RTL page a trailing «?»
    * or «.» otherwise jumps to the wrong end of the line — while the chrome
    * around them (progress, buttons, verdict) stays Arabic.
    */
-  const english = set.track === 'languages';
+  const english = summary.track === 'languages';
   const content = english ? ({ dir: 'ltr', lang: 'en' } as const) : {};
   const [phase, setPhase] = useState<Phase>('intro');
   const [served, setServed] = useState<Served[]>([]);
@@ -67,13 +126,56 @@ export function PracticeRunner({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLHeadingElement>(null);
 
-  const start = () => {
-    setServed(set.questions.map((q) => serve(q, english)));
+  const begin = (questions: PracticePublicSet['questions']) => {
+    setServed(questions.map((q) => serve(q, english)));
     setPicks([]);
     setIndex(0);
     setNewBest(false);
     setPhase('running');
   };
+
+  /**
+   * Settles a load. No session → off to sign up, returning here with
+   * `?start=1`; `loading` stays on so the button cannot be pressed twice on
+   * the way out.
+   */
+  const settle = (result: PracticeLoad) => {
+    if (result.kind === 'signin') {
+      window.location.assign(practiceGateHref(summary.year, summary.track, summary.lessonCode));
+      return;
+    }
+    inflight.current = false;
+    setLoading(false);
+    if (result.kind === 'failed') {
+      setFailed(true);
+      return;
+    }
+    setSet(result.set);
+    begin(result.set.questions);
+  };
+
+  const start = () => {
+    if (set) {
+      begin(set.questions);
+      return;
+    }
+    if (loading || inflight.current) return;
+    inflight.current = true;
+    setLoading(true);
+    setFailed(false);
+    void load(summary).then(settle);
+  };
+
+  // Back from sign-up with `?start=1`: the visitor already pressed «بدء
+  // الاختبار» once, so the quiz starts without a second press. State is only
+  // touched once the read resolves, never synchronously in the effect.
+  useEffect(() => {
+    if (!consumeStartParam()) return;
+    inflight.current = true;
+    void load(summary).then(settle);
+    // Once, on mount — the summary is fixed for the page's lifetime.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const score = useMemo(
     () => served.reduce((n, s, i) => n + (picks[i] === s.answer ? 1 : 0), 0),
@@ -137,8 +239,19 @@ export function PracticeRunner({
             {fill(p.result.best, { score: best.score, total: best.total })}
           </p>
         ) : null}
-        <button type="button" className="practice-btn practice-btn--primary" onClick={start}>
-          {p.run.start}
+        {failed ? (
+          <p className="practice-load-error" role="alert">
+            {p.gate.failed}
+          </p>
+        ) : null}
+        <button
+          type="button"
+          className="practice-btn practice-btn--primary"
+          onClick={start}
+          disabled={loading}
+          aria-busy={loading}
+        >
+          {loading ? p.gate.loading : failed ? p.gate.retry : p.run.start}
           <ArrowLeft size={18} aria-hidden="true" />
         </button>
       </div>
@@ -279,7 +392,7 @@ export function PracticeRunner({
             {p.result.lessonArticle}
           </Link>
         ) : null}
-        <Link href={`/practice/${set.year}/${set.track}`} className="practice-btn">
+        <Link href={practicePath(summary.year, summary.track)} className="practice-btn">
           {p.result.another}
         </Link>
       </div>

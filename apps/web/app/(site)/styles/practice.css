@@ -968,6 +968,18 @@
   background: var(--site-accent-solid-hover);
 }
 
+/* While the questions load (and on the way out to sign-up) the start button
+   stays where it is, dimmed, rather than vanishing under the cursor. */
+.practice-btn:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.practice-load-error {
+  color: var(--color-err);
+  font-weight: 700;
+}
+
 .practice-progress {
   display: flex;
   justify-content: space-between;

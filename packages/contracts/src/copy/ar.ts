@@ -473,6 +473,8 @@ export const copy = {
     arena: 'ساحة التحدي',
     /** «دفتر غلطاتي». الكوبي كلها في `copy/mistakes.ts`. */
     mistakes: 'غلطاتي',
+    /** «اختبارات مجانية» (`/practice`) — the rest of its words are in `copy/practice.ts`. */
+    practice: 'اختبارات مجانية',
     certificates: 'شهاداتي',
     /** The engagement screens — every other word on them is `copy/engagement.ts`. */
     daily: 'سؤال اليوم',

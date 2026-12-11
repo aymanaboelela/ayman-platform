@@ -59,6 +59,7 @@ import { TodayStrip } from '@/components/engagement/today-strip';
 import { EssayHomeCard } from '@/components/essay/essay-home-card';
 import { LibraryCourseCard } from '@/components/library/library-course-card';
 import { StudyTiles } from '@/components/dashboard/study-tiles';
+import { PracticeHomeCard } from '@/components/dashboard/practice-home-card';
 import { HomeHero } from '@/components/dashboard/home-hero';
 import { HomeReach } from '@/components/dashboard/home-reach';
 import { IS_AYMAN } from '@/lib/tenant';
@@ -507,6 +508,14 @@ export default async function DashboardPage() {
             <EssayHomeCard />
           </Suspense>
         ) : null}
+
+        {/* «اختبارات مجانية» — for the student's own year and track. Under
+            today's tasks, because it is something to DO, and above the
+            standing blocks; asked for by name («الطلاب مش واخدين بالهم
+            منه», 2026-12-11). Draws nothing where practice is closed. */}
+        <Suspense fallback={null}>
+          <PracticeHomeCard year={me.profile?.year ?? null} schoolStream={me.profile?.schoolStream ?? null} />
+        </Suspense>
 
         {/*
           «Cinema»: the book box, right under «ناقصك النهارده». The shop and the

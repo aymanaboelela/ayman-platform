@@ -57,7 +57,7 @@ describe('StudentNavList — entitlement rows', () => {
     const { StudentFeaturesSync } = await import('./student-features');
     const { allEnabled } = await import('@ayman/contracts/admin/entitlements');
     const off = { ...allEnabled(), shareCards: false };
-    const flags = { 'arena.enabled': true, 'mistakes.enabled': true };
+    const flags = { 'arena.enabled': true, 'mistakes.enabled': true, 'practice.enabled': true };
 
     const { container, rerender } = render(
       <>
@@ -82,7 +82,7 @@ describe('StudentNavList — entitlement rows', () => {
 
     const { container, rerender } = render(
       <>
-        <StudentFeaturesSync features={allEnabled()} flags={{ 'arena.enabled': false, 'mistakes.enabled': false }} />
+        <StudentFeaturesSync features={allEnabled()} flags={{ 'arena.enabled': false, 'mistakes.enabled': false, 'practice.enabled': false }} />
         <StudentNavList />
       </>,
     );
@@ -91,7 +91,7 @@ describe('StudentNavList — entitlement rows', () => {
 
     rerender(
       <>
-        <StudentFeaturesSync features={allEnabled()} flags={{ 'arena.enabled': true, 'mistakes.enabled': false }} />
+        <StudentFeaturesSync features={allEnabled()} flags={{ 'arena.enabled': true, 'mistakes.enabled': false, 'practice.enabled': false }} />
         <StudentNavList />
       </>,
     );

@@ -3,6 +3,8 @@ import type { Metadata } from 'next';
 import { copy } from '@ayman/contracts';
 import { RegisterForm } from '@/components/auth/register-form';
 import { safeNext, withNext } from '@/lib/safe-next';
+import { practiceCopy } from '@ayman/contracts/copy/practice';
+import { isPracticeNext } from '@/lib/practice/paths';
 
 export const metadata: Metadata = { title: copy.auth.register.title };
 
@@ -24,6 +26,14 @@ export default async function RegisterPage({
         <h1 className="auth-head__title">{copy.auth.register.title}</h1>
         <p className="auth-head__sub">{copy.auth.register.subtitle}</p>
       </header>
+
+      {/* «بدء الاختبار» on a free quiz sends a visitor with no session here
+          (`practiceGateHref`). Same `.auth-notice` as /login's gate line. */}
+      {isPracticeNext(next) ? (
+        <p className="auth-notice" role="status">
+          {practiceCopy.gate.notice}
+        </p>
+      ) : null}
 
       <RegisterForm next={next} turnstileSiteKey={turnstileSiteKey} />
 

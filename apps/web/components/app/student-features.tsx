@@ -37,7 +37,7 @@ const listeners = new Set<() => void>();
  * working `/arena` that no student could find. Now the slot sends the stack's
  * answer for each, worked out by `stackFlag` on the server.
  */
-export type StudentNavFlag = Extract<FlagKey, 'arena.enabled' | 'mistakes.enabled'>;
+export type StudentNavFlag = Extract<FlagKey, 'arena.enabled' | 'mistakes.enabled' | 'practice.enabled'>;
 export type StudentNavFlags = Record<StudentNavFlag, boolean>;
 
 function subscribe(listener: () => void): () => void {
