@@ -10,7 +10,7 @@ import { buildMetadata } from '@/lib/seo/metadata';
 import { JsonLd } from '@/components/seo/json-ld';
 import { breadcrumbJsonLd } from '@/lib/seo/jsonld';
 import {
-  getPracticeSet,
+  getPracticeSummary,
   parsePracticeTrack,
   parsePracticeYear,
   practiceCourseHref,
@@ -26,7 +26,13 @@ type Params = Promise<{ year: string; track: string; lesson: string }>;
 /*
  * No `generateStaticParams`: the sets live in the database and the list is
  * empty inside `docker build`, which `cacheComponents` rejects — the reason
- * `news/[slug]/page.tsx` gives. `getPracticeSet` is `'use cache'`d instead.
+ * `news/[slug]/page.tsx` gives. The summary comes out of the `'use cache'`d
+ * public list instead.
+ *
+ * The page renders the SUMMARY only — title, unit, count — and stays public
+ * and indexable. The questions and their key need a session (2026-12-11) and
+ * are fetched by the runner from the browser when the quiz starts; a visitor
+ * with no account is sent to sign up first (`practiceGateHref`).
  */
 
 async function resolve(params: Params) {
@@ -35,7 +41,7 @@ async function resolve(params: Params) {
   const track = parsePracticeTrack(raw.track);
   if (!year || !track) return null;
   const code = decodeURIComponent(raw.lesson);
-  const set = await getPracticeSet(year, track, code);
+  const set = await getPracticeSummary(year, track, code);
   return set ? { year, track, code, set } : null;
 }
 
@@ -48,7 +54,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
       .replace('{lesson}', set.title)
       .replace('{year}', p.years[year])
       .replace('{track}', p.tracks[track])
-      .replace('{count}', arabicCount(set.questions.length, quizExperience.counts.questions));
+      .replace('{count}', arabicCount(set.questionCount, quizExperience.counts.questions));
   return buildMetadata({
     title: fill(p.meta.setTitle),
     description: fill(p.meta.setDescription),
@@ -94,7 +100,7 @@ export default async function PracticeLessonPage({ params }: { params: Params })
       </section>
       <div className="site-shell practice-run">
         <PracticeRunner
-          set={set}
+          summary={set}
           articleHref={set.articleSlug ? `/news/${set.articleSlug}` : null}
           courseHref={practiceCourseHref(year, track)}
         />

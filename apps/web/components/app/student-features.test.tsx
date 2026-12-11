@@ -28,7 +28,7 @@ afterEach(cleanup);
 
 describe('useStudentFeatureGate with flags', () => {
   it('shows a flag row only when the stack reports the flag on', () => {
-    const flags: StudentNavFlags = { 'arena.enabled': true, 'mistakes.enabled': false };
+    const flags: StudentNavFlags = { 'arena.enabled': true, 'mistakes.enabled': false, 'practice.enabled': false };
     render(
       <>
         <StudentFeaturesSync features={features} flags={flags} />
@@ -44,7 +44,7 @@ describe('useStudentFeatureGate with flags', () => {
   it('follows the switch when the slot answers again', () => {
     const { rerender } = render(
       <>
-        <StudentFeaturesSync features={features} flags={{ 'arena.enabled': false, 'mistakes.enabled': false }} />
+        <StudentFeaturesSync features={features} flags={{ 'arena.enabled': false, 'mistakes.enabled': false, 'practice.enabled': false }} />
         <Probe />
       </>,
     );
@@ -52,7 +52,7 @@ describe('useStudentFeatureGate with flags', () => {
     act(() => {
       rerender(
         <>
-          <StudentFeaturesSync features={features} flags={{ 'arena.enabled': true, 'mistakes.enabled': false }} />
+          <StudentFeaturesSync features={features} flags={{ 'arena.enabled': true, 'mistakes.enabled': false, 'practice.enabled': false }} />
           <Probe />
         </>,
       );

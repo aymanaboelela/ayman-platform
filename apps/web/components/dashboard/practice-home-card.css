@@ -1,0 +1,117 @@
+/*
+ * «اختبارات مجانية» on the student's home — see `practice-home-card.tsx`.
+ *
+ * The same object as `.es-home` (a hue band, an icon tile, one white pill),
+ * in its own hue pair so the two never read as one card twice: violet into
+ * rose here, teal into blue there. White text over the band is
+ * `--eg-on-hue`, the engagement layer's ink for exactly this surface.
+ */
+.ph-home {
+  --h: var(--viz-3);
+  --h2: var(--viz-4);
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem 1.1rem;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 1.1rem 1.2rem;
+  border-radius: var(--r-lg);
+  color: var(--eg-on-hue);
+  background:
+    radial-gradient(70% 140% at 0% 100%, color-mix(in oklab, var(--h2) 70%, transparent) 0%, transparent 65%),
+    linear-gradient(135deg, color-mix(in oklab, var(--h) 85%, var(--n-12)) 0%, var(--h) 55%, var(--h2) 100%);
+  box-shadow: var(--shadow-md);
+}
+
+/* A faded disc behind the icon corner — texture, not information. */
+.ph-home::before {
+  content: '';
+  position: absolute;
+  inset-block-start: -2.5rem;
+  inset-inline-end: -2rem;
+  z-index: -1;
+  width: 11rem;
+  height: 11rem;
+  border-radius: var(--r-full);
+  background: rgb(255 255 255 / 0.08);
+}
+
+.ph-home__icon {
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  flex-shrink: 0;
+  border-radius: var(--r-md);
+  background: rgb(255 255 255 / 0.2);
+}
+
+.ph-home__main {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.ph-home__eyebrow {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: var(--r-full);
+  background: rgb(255 255 255 / 0.18);
+  font-size: var(--fs-text-xs);
+  font-weight: var(--fw-bold);
+}
+
+.ph-home__title {
+  margin-block-start: 0.3rem;
+  font-size: var(--fs-title-4);
+  font-weight: var(--fw-bold);
+}
+
+.ph-home__lead {
+  margin-block-start: 0.2rem;
+  opacity: 0.95;
+}
+
+.ph-home__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-block-start: 0.6rem;
+}
+
+.ph-home__chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: var(--r-full);
+  background: rgb(255 255 255 / 0.14);
+  font-size: var(--fs-text-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.ph-home__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: var(--min-tap-size);
+  padding: 0.55rem 1.3rem;
+  border-radius: var(--r-full);
+  background: var(--color-surface-1);
+  color: var(--color-fg);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+
+/* The whole card is the link; the pill is what says so. */
+.ph-home__cta::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+@media (max-width: 479px) {
+  .ph-home__cta { width: 100%; }
+}

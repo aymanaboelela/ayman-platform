@@ -6,6 +6,8 @@ import { copy } from '@ayman/contracts';
 import { waMeHref } from '@ayman/contracts/whatsapp';
 import { LoginTabs } from '@/components/auth/login-tabs';
 import { safeNext, withNext } from '@/lib/safe-next';
+import { practiceCopy } from '@ayman/contracts/copy/practice';
+import { isPracticeNext } from '@/lib/practice/paths';
 import { featureEnabled } from '@/lib/entitlements';
 import { getPublicSettingsOrDefaults } from '@/lib/settings';
 import { TENANT_CONTACT_FALLBACK } from '@/lib/tenant-contact';
@@ -110,7 +112,11 @@ export default async function LoginPage({
           to be told to. */}
       {next ? (
         <p className="auth-notice" role="status">
-          {copy.auth.login.continueNotice}
+          {/* A free quiz is the one gate with a reason worth naming: the
+              visitor pressed «بدء الاختبار» and needs to know an account is
+              all it takes (2026-12-11). Derived from `next` itself, so still
+              no second query parameter. */}
+          {isPracticeNext(next) ? practiceCopy.gate.notice : copy.auth.login.continueNotice}
         </p>
       ) : null}
 

@@ -186,6 +186,7 @@ describe('STUDENT_TABS', () => {
       '/essay',
       '/focus',
       '/mistakes',
+      '/free-tests',
       '/notes',
       '/cards',
       '/playground',

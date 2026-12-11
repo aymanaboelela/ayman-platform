@@ -163,6 +163,10 @@ export const PROTECTED_PREFIXES = [
   // here for the `/store` reason above: it renders inside `<StudentShell>`.
   // The public, indexed copy of the same list is `/pdfs`.
   '/files',
+  // `/free-tests` — «اختبارات مجانية» inside the shell; reads the profile with
+  // `apiGetAuthed` to pick the student's year and track. The public, indexed
+  // copy is `/practice`.
+  '/free-tests',
   /*
     `/notifications` was missing from this list until 2026-08-13, and it is the
     case the paragraph above already describes rather than a new one:

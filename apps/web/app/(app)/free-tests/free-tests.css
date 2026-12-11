@@ -1,0 +1,36 @@
+/* ============================================================================
+   «اختبارات مجانية» inside the student shell — `/free-tests`.
+
+   The unit sections, lesson cards and score chips are `practice.css`'s,
+   imported as-is so a lesson looks the same here and on `/practice`. That
+   file reads `--site-*` tokens, so — exactly as `files.css` does for
+   `pdfs.css` — they are re-pointed at the app's palette here rather than
+   pulling in `(site)/styles/theme.css` and the marketing furniture with it.
+   ============================================================================ */
+.ft-surface {
+  --site-bg: var(--n-1);
+  --site-card: var(--n-2);
+  --site-card-2: var(--n-3);
+  --site-line: var(--border);
+  --site-line-strong: var(--border-strong);
+  --site-fg: var(--n-12);
+  --site-fg-2: var(--n-11);
+  --site-accent-text: var(--a-11);
+  --site-accent-text-strong: var(--a-11);
+  --site-accent-solid: var(--a-9);
+  --site-accent-solid-hover: var(--a-10);
+  /* Dark ink on the app's light amber — see `store.css` for the literal. */
+  --site-on-accent: #1a1206;
+  --site-shadow-sm: var(--shadow-sm);
+  --site-shadow-md: var(--shadow-md);
+  --site-shadow-lg: var(--shadow-lg);
+  --site-nav-h: var(--topbar-h);
+}
+
+.ft-slice {
+  margin-block-start: var(--s-32);
+}
+
+.ft-units {
+  margin-block-start: var(--s-12);
+}

@@ -1,16 +1,17 @@
 import { cacheLife, cacheTag } from 'next/cache';
 import {
   PracticePublicListSchema,
-  PracticePublicSetSchema,
   type PracticePublicList,
-  type PracticePublicSet,
   type PracticePublicSetSummary,
   type PracticeTrack,
   type PracticeYear,
 } from '@ayman/contracts/practice';
-import { apiGet, apiGetOrNull } from '@/lib/api';
+import { apiGet } from '@/lib/api';
 import { TAG_PRACTICE } from '@/lib/cache-tags';
 import { IS_AYMAN } from '@/lib/tenant';
+import { practicePath } from './paths';
+
+export { practicePath };
 
 /**
  * «اختبارات مجانية» — loaders and the presentation the public pages share.
@@ -69,31 +70,28 @@ export function practiceCourseHref(year: PracticeYear, track: PracticeTrack): st
   return IS_AYMAN ? `/courses/${practiceCourseSlug(year, track)}` : '/courses';
 }
 
-/** One set with its questions and key, or `null` (missing, unpublished, or the feature off). */
-export async function getPracticeSet(
+/**
+ * One set's SUMMARY — title, unit, article, question count — or `null`
+ * (missing, unpublished, or the feature off). Read out of the public list,
+ * which is everything the lesson page prints and everything a crawler needs.
+ *
+ * ⚠️ The questions and their key are NOT here, and must never be fetched on
+ * the server: since 2026-12-11 `GET /api/practice/sets/:year/:track/:code`
+ * needs a session (a visitor makes an account to take the quiz), and a server
+ * render would have to forward the cookie into a `'use cache'` entry shared by
+ * every visitor. The runner fetches them from the browser when the quiz
+ * starts — `practiceSetApiPath`.
+ */
+export async function getPracticeSummary(
   year: PracticeYear,
   track: PracticeTrack,
   lessonCode: string,
-): Promise<PracticePublicSet | null> {
-  'use cache';
-  cacheLife('hours');
-  cacheTag(TAG_PRACTICE);
-  try {
-    return await apiGetOrNull(
-      `/api/practice/sets/${year}/${track}/${encodeURIComponent(lessonCode)}`,
-      PracticePublicSetSchema,
-    );
-  } catch {
-    return null;
-  }
+): Promise<PracticePublicSetSummary | null> {
+  const { sets } = await getPracticeListOrEmpty();
+  return sets.find((s) => s.year === year && s.track === track && s.lessonCode === lessonCode) ?? null;
 }
 
 // ── URLs ─────────────────────────────────────────────────────────────────
-
-export function practicePath(year: PracticeYear, track?: PracticeTrack, lessonCode?: string): string {
-  if (!track) return `/practice/${year}`;
-  return lessonCode ? `/practice/${year}/${track}/${lessonCode}` : `/practice/${year}/${track}`;
-}
 
 export function parsePracticeYear(raw: string): PracticeYear | null {
   return raw === '1' ? 1 : raw === '2' ? 2 : null;
