@@ -8031,6 +8031,30 @@ model LiveSession {
   /// broadcast left without its month admits nobody.
   audienceMonthId     String?           @map("audience_month_id") @db.Uuid
 
+  // ── Everything else the studio sets (2026-12-11) ─────────────────────────
+  /// `status.selfDeclaredMadeForKids` — YouTube takes it on insert only, so it
+  /// is fixed once the broadcast exists.
+  madeForKids         Boolean           @default(false) @map("made_for_kids")
+  /// `snippet.defaultLanguage` + `defaultAudioLanguage` on the video.
+  language            String            @default("ar")
+  /// The channel playlist the broadcast was added to, and the item that did it
+  /// (kept so a change of playlist takes it back out of the old one).
+  playlistId          String?           @map("playlist_id")
+  playlistItemId      String?           @map("playlist_item_id")
+  /// «تجربة» — staff only: no notification, no «لايف دلوقتي» banner, never
+  /// public on YouTube. Locked once the broadcast is on air.
+  test                Boolean           @default(false)
+  /// Platform chat: seconds between two messages of one student (0 = the
+  /// built-in few-second cooldown only).
+  chatSlowSeconds     Int               @default(0) @map("chat_slow_seconds")
+  /// Platform chat: only accounts with a live subscription may write.
+  chatSubscribersOnly Boolean           @default(false) @map("chat_subscribers_only")
+  /// `monetizationDetails` as last saved from the platform — `null` = never
+  /// touched (whatever the channel has). CHECK-constrained in the migration.
+  ads                 String?
+  /// The lecture the recording was saved as, from this screen.
+  lessonId            String?           @map("lesson_id") @db.Uuid
+
   audienceMonth CourseMonth?      @relation(fields: [audienceMonthId], references: [id], onDelete: SetNull)
   chatMessages  LiveChatMessage[]
 

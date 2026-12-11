@@ -633,6 +633,9 @@ export const AUDIT_ACTIONS = [
   /** Phase 2: a broadcast's settings or thumbnail changed on YouTube. */
   'live:update',
   'live:thumbnail',
+  /** «فاصل إعلاني» sent to YouTube, and a recording saved as a lecture (with its `lessonId`). */
+  'live:ad-break',
+  'live:save-lesson',
   /** The teacher deleted/pinned a chat message, muted someone, or cleared the chat. */
   'live:chat-moderate',
   'live:chat-clear',

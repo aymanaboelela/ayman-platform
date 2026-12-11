@@ -4,30 +4,31 @@ import { useState, useTransition } from 'react';
 import { ImageUp, Save } from 'lucide-react';
 import { liveCopy } from '@ayman/contracts/copy/live';
 import {
+  LIVE_ADS,
   LIVE_CATEGORIES,
+  LIVE_CHAT_SLOW_SECONDS,
+  LIVE_LANGUAGES,
   LIVE_DELETE_AFTER_HOURS,
   LIVE_LATENCIES,
   LIVE_DESCRIPTION_MAX_BYTES,
   LIVE_PRIVACIES,
-  LiveSessionAdminSchema,
   utf8Bytes,
   type LiveAdminState,
+  type LiveAds,
+  type LiveLanguage,
   type LiveDeleteAfterHours,
   type LiveLatency,
   type LivePrivacy,
   type LiveSessionAdmin,
   type LiveSettingsInput,
 } from '@ayman/contracts/live';
-import { post } from '@/lib/upload-client';
-import { liveErrorText } from '@/lib/live/errors';
 import { updateLiveSettingsAction } from './actions';
+import { PlaylistPicker } from './playlist-picker';
+import { uploadThumbnail } from './thumbnail-upload';
 import { AudiencePicker, audienceOfSession, audiencePayload, audienceProblem, sameAudience } from './audience-picker';
 
 const a = liveCopy.admin;
 const t = a.settings;
-
-/** YouTube's thumbnail ceiling, checked here so a 5 MB photo is refused before it is sent. */
-const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
 
 /** `<input type="datetime-local">` speaks the browser's local wall clock, without a zone. */
 function toLocalInput(iso: string | null): string {
@@ -81,6 +82,12 @@ export function SettingsPanel({
   const [teacherToYoutube, setTeacherToYoutube] = useState(initial.teacherToYoutube);
   const [studentsToYoutube, setStudentsToYoutube] = useState(initial.studentsToYoutube);
   const [audience, setAudience] = useState(() => audienceOfSession(session));
+  const [language, setLanguage] = useState<LiveLanguage>(initial.language);
+  const [playlistId, setPlaylistId] = useState<string | null>(initial.playlistId);
+  const [test, setTest] = useState(initial.test);
+  const [ads, setAds] = useState<LiveAds | null>(initial.ads);
+  const [chatSlowSeconds, setChatSlowSeconds] = useState(initial.chatSlowSeconds);
+  const [chatSubscribersOnly, setChatSubscribersOnly] = useState(initial.chatSubscribersOnly);
 
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [pending, start] = useTransition();
@@ -106,7 +113,19 @@ export function SettingsPanel({
     if (categoryId !== initial.categoryId) patch.categoryId = categoryId;
     const nextTags = parseTags(tags);
     if (!sameList(nextTags, initial.tags)) patch.tags = nextTags;
-    if (privacy !== initial.privacy) patch.privacy = privacy;
+    if (privacy !== initial.privacy) {
+      if (test && privacy === 'public') return a.errors.testPublic;
+      patch.privacy = privacy;
+    }
+    if (language !== initial.language) patch.language = language;
+    if (playlistId !== initial.playlistId) patch.playlistId = playlistId;
+    if (test !== initial.test) {
+      if (test && privacy === 'public') return a.errors.testPublic;
+      patch.test = test;
+    }
+    if (ads !== initial.ads && ads !== null) patch.ads = ads;
+    if (chatSlowSeconds !== initial.chatSlowSeconds) patch.chatSlowSeconds = chatSlowSeconds;
+    if (chatSubscribersOnly !== initial.chatSubscribersOnly) patch.chatSubscribersOnly = chatSubscribersOnly;
     if (enableDvr !== initial.enableDvr) patch.enableDvr = enableDvr;
     if (latency !== initial.latency) patch.latency = latency;
     if (autoStart !== initial.autoStart) patch.autoStart = autoStart;
@@ -140,23 +159,12 @@ export function SettingsPanel({
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
-    if (file.size > THUMBNAIL_MAX_BYTES) return setMessage({ kind: 'err', text: t.thumbnailHint });
     setUploading(true);
     setMessage(null);
-    const response = await post(`/api/admin/live/${encodeURIComponent(session.id)}/thumbnail`, file);
+    const result = await uploadThumbnail(session.id, file);
     setUploading(false);
-    if (!response) return setMessage({ kind: 'err', text: a.errors.generic });
-    let body: unknown;
-    try {
-      body = JSON.parse(response.body);
-    } catch {
-      body = undefined;
-    }
-    if (response.status < 200 || response.status >= 300) {
-      return setMessage({ kind: 'err', text: liveErrorText(response.status, body) });
-    }
-    const parsed = LiveSessionAdminSchema.safeParse(body);
-    if (parsed.success) onChange(parsed.data);
+    if (!result.ok) return setMessage({ kind: 'err', text: result.message });
+    if (result.session) onChange(result.session);
     setMessage({ kind: 'ok', text: t.thumbnailDone });
   };
 
@@ -174,6 +182,8 @@ export function SettingsPanel({
         <span className="live-field__label">{t.name}</span>
         <input className="live-input" value={title} maxLength={100} onChange={(event) => setTitle(event.target.value)} />
       </label>
+
+      {toggle(t.test, test, setTest, !preLive, !preLive ? t.testLocked : a.create.testHint)}
 
       <label className="live-field">
         <span className="live-field__label">{t.description}</span>
@@ -213,7 +223,24 @@ export function SettingsPanel({
           <input className="live-input" dir="auto" value={tags} onChange={(event) => setTags(event.target.value)} />
           <small className="live-muted live-small">{t.tagsHint}</small>
         </label>
+        <label className="live-field">
+          <span className="live-field__label">{t.language}</span>
+          <select className="live-input" value={language} onChange={(event) => setLanguage(event.target.value as LiveLanguage)}>
+            {LIVE_LANGUAGES.map((value) => (
+              <option key={value} value={value}>{a.languages[value] ?? value}</option>
+            ))}
+          </select>
+        </label>
+        <div className="live-field">
+          <span className="live-field__label">{t.madeForKids}</span>
+          <p className="live-fixed">
+            <strong>{initial.madeForKids ? a.create.yes : a.create.no}</strong>
+            <small className="live-muted live-small">{t.madeForKidsFixed}</small>
+          </p>
+        </div>
       </div>
+
+      <PlaylistPicker value={playlistId} onChange={setPlaylistId} />
 
       <fieldset className="live-field">
         <legend className="live-field__label">{t.privacy}</legend>
@@ -236,6 +263,25 @@ export function SettingsPanel({
             <a className="live-ltr" href={session.shareUrl} target="_blank" rel="noreferrer">{session.shareUrl}</a>
           </p>
         ) : null}
+      </fieldset>
+
+      <fieldset className="live-field">
+        <legend className="live-field__label">{t.ads}</legend>
+        <div className="live-row">
+          {ads === null ? (
+            <label className="live-chip live-chip--on">
+              <input type="radio" name={`ads-${session.id}`} checked readOnly />
+              {t.adsOptions.keep}
+            </label>
+          ) : null}
+          {LIVE_ADS.map((value) => (
+            <label key={value} className={ads === value ? 'live-chip live-chip--on' : 'live-chip'}>
+              <input type="radio" name={`ads-${session.id}`} checked={ads === value} onChange={() => setAds(value)} />
+              {t.adsOptions[value]}
+            </label>
+          ))}
+        </div>
+        <small className="live-muted live-small">{t.adsHint}</small>
       </fieldset>
 
       <fieldset className="live-field">
@@ -302,6 +348,18 @@ export function SettingsPanel({
           {toggle(t.youtubeChatIn, youtubeChatIn, setYoutubeChatIn)}
           {toggle(t.teacherToYoutube, teacherToYoutube, setTeacherToYoutube)}
           {toggle(t.studentsToYoutube, studentsToYoutube, setStudentsToYoutube)}
+          {toggle(t.chatSubscribersOnly, chatSubscribersOnly, setChatSubscribersOnly, false, t.chatSubscribersOnlyHint)}
+        </div>
+        <div className="live-field live-field--inline">
+          <span className="live-field__label">{t.chatSlow}</span>
+          <div className="live-row">
+            {LIVE_CHAT_SLOW_SECONDS.map((seconds) => (
+              <label key={seconds} className={chatSlowSeconds === seconds ? 'live-chip live-chip--on' : 'live-chip'}>
+                <input type="radio" name={`slow-${session.id}`} checked={chatSlowSeconds === seconds} onChange={() => setChatSlowSeconds(seconds)} />
+                {seconds === 0 ? t.chatSlowOff : t.chatSlowSeconds(seconds)}
+              </label>
+            ))}
+          </div>
         </div>
         <small className="live-muted live-small">{t.quotaNote}</small>
       </fieldset>

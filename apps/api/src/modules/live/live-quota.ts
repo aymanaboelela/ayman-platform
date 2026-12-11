@@ -42,6 +42,10 @@ export const UNITS = {
   broadcastUpdate: 2, // liveBroadcasts.list (1) to read the current state + update (1)
   videoUpdate: 51, // videos.list (1) + videos.update (50), read-modify-write
   thumbnail: 50,
+  playlistList: 1,
+  playlistItem: 50,
+  // Not in Google's cost table (2026-12); counted like the other writes that are.
+  cuepoint: 50,
 } as const;
 
 export function pacificDay(now = new Date()): string {

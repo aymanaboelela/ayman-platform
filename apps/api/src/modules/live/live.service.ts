@@ -11,9 +11,14 @@ import {
   PayloadTooLargeException,
 } from '@nestjs/common';
 import { MAX_YOUTUBE_THUMBNAIL_BYTES } from '@ayman/contracts/youtube/studio';
+import { liveCopy } from '@ayman/contracts/copy/live';
 import {
   LIVE_DEFAULT_CATEGORY,
   liveDeleteAt,
+  type LiveAds,
+  type LiveAdBreakInput,
+  type LivePlaylists,
+  type LiveSaveLessonInput,
   type LiveAdminState,
   type LiveAudience,
   type LivePrivacy,
@@ -25,14 +30,16 @@ import {
   type LiveStatus,
   type LiveWatch,
 } from '@ayman/contracts/live';
-import { mirrorPlaylistUrl, mirrorPrefix } from '@ayman/contracts/video';
+import { LessonCreateSchema } from '@ayman/contracts/content';
+import { LessonVideoInputSchema, mirrorPlaylistUrl, mirrorPrefix } from '@ayman/contracts/video';
 import { AuditService } from '../../audit/audit.service';
-import { roleHasPermission } from '../../auth/permissions';
+import { userHasPermission } from '../../auth/permissions';
 import { isFeatureEnabled } from '../../common/entitlements';
 import { loadEnv } from '../../config/env';
 import type { LiveSession } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REDIS } from '../../redis/redis.module';
+import { LessonService } from '../content/lesson.service';
 import { FileSignatureService } from '../media/file-signature.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { openToken, sealToken, tokenKey } from '../social-posts/token-cipher';
@@ -64,9 +71,19 @@ export interface LiveUploadFile {
 }
 
 const THUMBNAIL_MIME = new Set(['image/jpeg', 'image/png']);
-/** Settings YouTube refuses to change once testing or live has started. */
-/** YouTube refuses these once the broadcast is testing or live. */
-const LOCKED_ONCE_LIVE = ['latency', 'autoStart', 'enableDvr'] as const;
+/** YouTube refuses these once the broadcast is testing or live; `test` is ours, and decided at go-live. */
+const LOCKED_ONCE_LIVE = ['latency', 'autoStart', 'enableDvr', 'test'] as const;
+
+/** «الإعلانات» → `monetizationDetails`. `on` = monetized, ad breaks by the button only. */
+export function monetizationFor(ads: LiveAds): NonNullable<BroadcastPatch['monetizationDetails']> {
+  if (ads === 'off') return { adsMonetizationStatus: 'off' };
+  if (ads === 'on') return { adsMonetizationStatus: 'on', cuepointSchedule: { enabled: false } };
+  return { adsMonetizationStatus: 'on', cuepointSchedule: { enabled: true, ytOptimizedCuepointConfig: 'medium' } };
+}
+
+/** The channel's playlists change rarely; the picker opening is not worth a unit each time. */
+const PLAYLISTS_KEY = 'live:playlists';
+const PLAYLISTS_TTL_S = 600;
 
 export const LIVE_RESOURCE = 'live_sessions';
 
@@ -195,6 +212,7 @@ export class LiveService {
     @Inject(REDIS) private readonly redis: Redis,
     private readonly signature: FileSignatureService,
     private readonly chat: LiveChatRealtime,
+    private readonly lessons: LessonService,
   ) {
     this.quota = new LiveQuota(redis);
   }
@@ -218,6 +236,7 @@ export class LiveService {
           title: true,
           year: true,
           months: { select: { id: true, title: true, monthIndex: true }, orderBy: { monthIndex: 'asc' } },
+          sections: { select: { id: true, title: true }, orderBy: [{ position: 'asc' }, { id: 'asc' }] },
         },
         orderBy: [{ year: 'asc' }, { title: 'asc' }],
         take: 300,
@@ -233,12 +252,23 @@ export class LiveService {
       if (refreshed) rows = sessions.map((row) => refreshed.get(row.id) ?? row);
     }
 
+    const defaultDescription = liveCopy.admin.descriptionTemplate(loadEnv(process.env).APP_URL);
+    const lastWritten = sessions.find((row) => row.description.trim() !== '')?.description ?? null;
     return {
       channel,
       connectConfigured: this.connection.client() !== null,
       studioEnabled: isFeatureEnabled('youtubeStudio'),
-      courses: courses.map((course) => ({ id: course.id, title: course.title, year: course.year ?? null, months: course.months })),
+      courses: courses.map((course) => ({
+        id: course.id,
+        title: course.title,
+        year: course.year ?? null,
+        months: course.months,
+        sections: course.sections,
+      })),
       sessions: await this.toAdmin(rows, revealKey),
+      descriptionTemplate: lastWritten ?? defaultDescription,
+      defaultDescription,
+      mirrorEnabled: this.mirror.enabled,
     };
   }
 
@@ -262,10 +292,17 @@ export class LiveService {
     }
 
     const title = input.title.trim();
+    const test = input.test ?? false;
+    // A rehearsal is never public: YouTube would tell the channel's subscribers.
+    const privacy = test ? 'unlisted' : (input.privacy ?? 'unlisted');
+    const description = input.description ?? '';
     const created = await this.call(async (token) => {
       const broadcast = await this.google.insertBroadcast(token, {
         title,
         scheduledStartTime: (scheduledStartAt ?? now).toISOString(),
+        description,
+        privacy,
+        madeForKids: input.madeForKids ?? false,
       });
       try {
         const stream = await this.google.insertStream(token, title);
@@ -300,25 +337,58 @@ export class LiveService {
         deleteAfterHours: input.deleteAfterHours,
         createdBy: userId,
         checkedAt: now,
+        description,
+        privacy,
+        categoryId: input.categoryId ?? LIVE_DEFAULT_CATEGORY,
+        tags: input.tags ?? [],
+        language: input.language ?? 'ar',
+        madeForKids: input.madeForKids ?? false,
+        test,
       },
     });
 
-    await this.bustNow();
-    // YouTube files a new broadcast under the channel's default category;
-    // ours start in «Education» (51 units — once per broadcast, best effort).
-    await this.writeVideoSnippet(row.broadcastId, { title, categoryId: LIVE_DEFAULT_CATEGORY }).catch((error) =>
-      this.logger.warn(`live ${row.id}: category not set: ${error instanceof Error ? error.message : 'unknown'}`),
-    );
+    if (!test) await this.bustNow();
+    // YouTube files a new broadcast under the channel's default category and
+    // no language; ours carry the form's (51 units — once per broadcast, best effort).
+    const problems: string[] = [];
+    await this.writeVideoSnippet(row.broadcastId, {
+      title,
+      categoryId: row.categoryId,
+      tags: row.tags,
+      language: row.language,
+    }).catch((error) => problems.push(`category/tags: ${errorText(error)}`));
+    let saved = row;
+    if (input.playlistId) {
+      const itemId = await this.call((token) => this.google.insertPlaylistItem(token, input.playlistId!, row.broadcastId))
+        .then(async (id) => {
+          await this.quota.spend(UNITS.playlistItem);
+          return id;
+        })
+        .catch((error) => {
+          problems.push(`playlist: ${errorText(error)}`);
+          return null;
+        });
+      if (itemId) {
+        saved = await this.prisma.liveSession.update({
+          where: { id: row.id },
+          data: { playlistId: input.playlistId, playlistItemId: itemId },
+        });
+      }
+    }
+    if (problems.length) {
+      this.logger.warn(`live ${row.id}: ${problems.join('; ')}`);
+      saved = await this.prisma.liveSession.update({ where: { id: row.id }, data: { lastError: problems.join('; ').slice(0, 300) } });
+    }
     await this.audit.record({
       action: 'live:create',
       resourceType: LIVE_RESOURCE,
       resourceId: row.id,
       outcome: 'success',
-      metadata: { broadcastId: row.broadcastId, audience: target.audience, audienceMonthId: target.audienceMonthId, courseIds, scheduledStartAt: scheduledStartAt?.toISOString() ?? null, deleteAfterHours: input.deleteAfterHours },
+      metadata: { broadcastId: row.broadcastId, audience: target.audience, audienceMonthId: target.audienceMonthId, courseIds, scheduledStartAt: scheduledStartAt?.toISOString() ?? null, deleteAfterHours: input.deleteAfterHours, privacy, test, madeForKids: row.madeForKids, playlistId: saved.playlistId },
     });
 
     // `create` is `social:publish` — the caller is the one about to push.
-    const [admin] = await this.toAdmin([row], true);
+    const [admin] = await this.toAdmin([saved], true);
     return admin!;
   }
 
@@ -388,11 +458,18 @@ export class LiveService {
       input[key] !== undefined && JSON.stringify(input[key]) !== JSON.stringify(current);
 
     const preLive = row.status === 'scheduled' || row.status === 'waiting';
-    const current = { latency: row.latency, autoStart: row.autoStart, enableDvr: row.enableDvr };
+    const current = { latency: row.latency, autoStart: row.autoStart, enableDvr: row.enableDvr, test: row.test };
     for (const key of LOCKED_ONCE_LIVE) {
       if (!preLive && changed(key, current[key])) {
         throw new HttpException({ statusCode: 409, message: `${key} cannot change once live`, code: 'live_locked_setting' }, 409);
       }
+    }
+
+    // A rehearsal is never public — YouTube tells the channel's subscribers.
+    const testAfter = input.test ?? row.test;
+    const privacyAfter = input.privacy ?? row.privacy;
+    if (testAfter && privacyAfter === 'public' && (changed('test', row.test) || changed('privacy', row.privacy))) {
+      throw new HttpException({ statusCode: 409, message: 'a test broadcast is never public', code: 'live_test_public' }, 409);
     }
 
     // «خاص» hides the video from the embed AND from the mirror's download, so
@@ -479,6 +556,9 @@ export class LiveService {
         ...(input.youtubeChatIn !== undefined ? { youtubeChatIn: input.youtubeChatIn } : {}),
         ...(input.teacherToYoutube !== undefined ? { teacherToYoutube: input.teacherToYoutube } : {}),
         ...(input.studentsToYoutube !== undefined ? { studentsToYoutube: input.studentsToYoutube } : {}),
+        ...(preLive && input.test !== undefined ? { test: input.test } : {}),
+        ...(input.chatSlowSeconds !== undefined ? { chatSlowSeconds: input.chatSlowSeconds } : {}),
+        ...(input.chatSubscribersOnly !== undefined ? { chatSubscribersOnly: input.chatSubscribersOnly } : {}),
         ...(target ?? {}),
         deleteAfterHours,
         // A recording already over gets its deletion re-dated from its end.
@@ -494,7 +574,7 @@ export class LiveService {
       (target.audience !== row.audience ||
         target.audienceMonthId !== row.audienceMonthId ||
         JSON.stringify(target.courseIds) !== JSON.stringify(row.courseIds));
-    if (updated.status !== row.status || title !== row.title || audienceMoved) await this.bustNow();
+    if (updated.status !== row.status || title !== row.title || audienceMoved || updated.test !== row.test) await this.bustNow();
     await this.audit.record({
       action: 'live:update',
       resourceType: LIVE_RESOURCE,
@@ -503,30 +583,197 @@ export class LiveService {
       metadata: { broadcastId: row.broadcastId, fields: Object.keys(input) },
     });
 
-    // Category and tags live only on the VIDEO's snippet (title and
-    // description already went with the broadcast). Only the fields the
-    // teacher sent are written; the rest are read back from YouTube.
+    /*
+     * The rest each make their own YouTube call, and any of them may be
+     * refused on its own (a channel outside the Partner Program refuses ads;
+     * a deleted playlist refuses the item). Each is tried, what succeeded is
+     * stored, and ONE answer names what did not — never a half-told save.
+     */
+    const failed: { part: 'snippet' | 'playlist' | 'ads'; reason: string }[] = [];
+
+    // Category, tags and language live only on the VIDEO's snippet (title and
+    // description already went with the broadcast).
     const categoryChanged = changed('categoryId', row.categoryId);
     const tagsChanged = changed('tags', row.tags);
-    if (categoryChanged || tagsChanged) {
+    const languageChanged = changed('language', row.language);
+    if (categoryChanged || tagsChanged || languageChanged) {
       try {
         await this.writeVideoSnippet(row.broadcastId, {
           ...(categoryChanged ? { categoryId: input.categoryId! } : {}),
           ...(tagsChanged ? { tags: input.tags! } : {}),
+          ...(languageChanged ? { language: input.language! } : {}),
+        });
+        updated = await this.prisma.liveSession.update({
+          where: { id: row.id },
+          data: {
+            ...(categoryChanged ? { categoryId: input.categoryId! } : {}),
+            ...(tagsChanged ? { tags: input.tags! } : {}),
+            ...(languageChanged ? { language: input.language! } : {}),
+          },
         });
       } catch (error) {
-        const reason = error instanceof HttpException ? this.messageOf(error) : 'unknown';
-        throw new HttpException(
-          { statusCode: 502, message: `saved, except category/tags: ${reason}`, code: 'live_partial_save' },
-          502,
-        );
+        failed.push({ part: 'snippet', reason: errorText(error) });
       }
-      updated = await this.prisma.liveSession.update({
-        where: { id: row.id },
-        data: { ...(categoryChanged ? { categoryId: input.categoryId! } : {}), ...(tagsChanged ? { tags: input.tags! } : {}) },
-      });
     }
 
+    if (changed('playlistId', row.playlistId)) {
+      try {
+        updated = await this.movePlaylist(updated, input.playlistId ?? null);
+      } catch (error) {
+        failed.push({ part: 'playlist', reason: errorText(error) });
+      }
+    }
+
+    if (input.ads !== undefined && input.ads !== row.ads) {
+      try {
+        await this.writeBroadcast(row, { monetization: monetizationFor(input.ads) });
+        updated = await this.prisma.liveSession.update({ where: { id: row.id }, data: { ads: input.ads } });
+      } catch (error) {
+        failed.push({ part: 'ads', reason: errorText(error) });
+      }
+    }
+
+    if (failed.length) {
+      throw new HttpException(
+        {
+          statusCode: 502,
+          message: `saved, except ${failed.map((item) => item.part).join(', ')}: ${failed[0]!.reason}`,
+          code: 'live_partial_save',
+          parts: failed.map((item) => item.part),
+          reason: failed[0]!.reason,
+        },
+        502,
+      );
+    }
+
+    const [admin] = await this.toAdmin([updated], true);
+    return admin!;
+  }
+
+  /** Out of the old playlist (if this screen put it there), into the new one. 50 units each. */
+  private async movePlaylist(row: LiveSession, playlistId: string | null): Promise<LiveSession> {
+    if (row.playlistItemId) {
+      await this.call((token) => this.google.deletePlaylistItem(token, row.playlistItemId!)).catch((error) => {
+        if (!(error instanceof HttpException && error.getStatus() === 404)) throw error;
+      });
+      await this.quota.spend(UNITS.playlistItem);
+    }
+    let itemId: string | null = null;
+    if (playlistId) {
+      itemId = await this.call((token) => this.google.insertPlaylistItem(token, playlistId, row.broadcastId));
+      await this.quota.spend(UNITS.playlistItem);
+    }
+    return this.prisma.liveSession.update({ where: { id: row.id }, data: { playlistId, playlistItemId: itemId } });
+  }
+
+  /** «قائمة التشغيل» — the channel's playlists, cached for ten minutes (1 unit a look). */
+  async playlists(fresh = false): Promise<LivePlaylists> {
+    if (!fresh) {
+      const cached = await this.cacheGet<LivePlaylists>(PLAYLISTS_KEY);
+      if (cached) return cached;
+    }
+    if (!(await this.channel())) throw new YoutubeNotConnectedException();
+    const raw = await this.call((token) => this.google.myPlaylists(token));
+    await this.quota.spend(UNITS.playlistList);
+    const answer: LivePlaylists = {
+      items: raw.map((item) => ({ id: item.id, title: item.snippet?.title ?? item.id, privacy: item.status?.privacyStatus ?? null })),
+    };
+    await this.cacheSet(PLAYLISTS_KEY, answer, PLAYLISTS_TTL_S);
+    return answer;
+  }
+
+  /**
+   * «فاصل إعلاني» — `liveBroadcasts.cuepoint`, inserted now. YouTube decides
+   * whether the channel may run ads at all, and says so when it may not.
+   */
+  async adBreak(id: string, input: LiveAdBreakInput): Promise<void> {
+    const row = await this.find(id);
+    if (row.status !== 'live') {
+      throw new HttpException({ statusCode: 409, message: 'ad breaks only while on air', code: 'live_not_live' }, 409);
+    }
+    await this.call((token) => this.google.insertCuepoint(token, row.broadcastId, input.durationSecs));
+    await this.quota.spend(UNITS.cuepoint);
+    await this.audit.record({
+      action: 'live:ad-break',
+      resourceType: LIVE_RESOURCE,
+      resourceId: row.id,
+      outcome: 'success',
+      metadata: { broadcastId: row.broadcastId, durationSecs: input.durationSecs },
+    });
+  }
+
+  /**
+   * «حفظ التسجيل كدرس» — a video lecture at the end of the unit, on the SAME
+   * YouTube id. The R2 copy is keyed by that id, so a copy already made is
+   * the lecture's at once (written `ready` here, no second remux); one still
+   * pending is picked up by the mirror worker for the lecture as usual.
+   *
+   * The recording then belongs to a lecture: its deletion timer is cleared,
+   * and `removeArtifacts` would keep the video and the copy anyway
+   * (`usedByLessons`).
+   */
+  async saveAsLesson(id: string, input: LiveSaveLessonInput): Promise<LiveSessionAdmin> {
+    const row = await this.find(id);
+    if (row.status !== 'ended') {
+      throw new HttpException({ statusCode: 409, message: 'the broadcast has not ended', code: 'live_lesson_not_ended' }, 409);
+    }
+    if (row.lessonId && (await this.prisma.lesson.count({ where: { id: row.lessonId } })) > 0) {
+      throw new HttpException({ statusCode: 409, message: 'already saved as a lecture', code: 'live_lesson_exists' }, 409);
+    }
+    const section = await this.prisma.courseSection.findUnique({ where: { id: input.sectionId }, select: { id: true } });
+    if (!section) throw new NotFoundException({ message: 'section not found', code: 'live_section_missing' });
+
+    const durationSeconds =
+      row.startedAt && row.endedAt ? Math.max(1, Math.round((row.endedAt.getTime() - row.startedAt.getTime()) / 1000)) : null;
+    // Through the lesson screens' own schemas, so the defaults are theirs.
+    const lesson = await this.lessons.create(
+      input.sectionId,
+      LessonCreateSchema.parse({
+        title: input.title,
+        kind: 'video',
+        isPublished: input.publish,
+        ...(durationSeconds ? { estimatedSeconds: Math.min(durationSeconds, 24 * 60 * 60) } : {}),
+      }),
+    );
+    await this.lessons.setVideo(
+      lesson.id,
+      LessonVideoInputSchema.parse({
+        provider: 'youtube',
+        url: `https://youtu.be/${row.broadcastId}`,
+        ...(durationSeconds ? { durationSeconds: Math.min(durationSeconds, 12 * 60 * 60) } : {}),
+      }),
+    );
+    if (row.mirrorStatus === 'ready' && row.mirrorHeight) {
+      // The copy exists under this id already — the lecture plays it now.
+      await this.prisma.lessonVideo.update({
+        where: { lessonId: lesson.id },
+        data: {
+          mirrorStatus: 'ready',
+          mirrorHeight: row.mirrorHeight,
+          mirrorBytes: row.mirrorBytes,
+          mirrorError: null,
+          mirrorAttempts: 0,
+          mirrorAt: row.mirrorAt,
+          mirrorProgress: 100,
+          // `encrypted` stays at its default: a YouTube remux's playlists carry
+          // no `#EXT-X-KEY`, so the key is never asked for either way.
+        },
+      });
+    } else if (!this.mirror.enabled) {
+      await this.prisma.lessonVideo.update({ where: { lessonId: lesson.id }, data: { mirrorStatus: 'disabled' } });
+    }
+
+    const updated = await this.prisma.liveSession.update({
+      where: { id: row.id },
+      data: { lessonId: lesson.id, deleteAfterHours: null, scheduledDeleteAt: null },
+    });
+    await this.audit.record({
+      action: 'live:save-lesson',
+      resourceType: LIVE_RESOURCE,
+      resourceId: row.id,
+      outcome: 'success',
+      metadata: { broadcastId: row.broadcastId, lessonId: lesson.id, sectionId: input.sectionId, publish: input.publish },
+    });
     const [admin] = await this.toAdmin([updated], true);
     return admin!;
   }
@@ -559,7 +806,9 @@ export class LiveService {
    * all come through here: staff, or the broadcast's chosen audience.
    */
   async assertCanWatch(user: { id: string; role: string }, row: AudienceRow): Promise<void> {
-    if (roleHasPermission(user.role, 'social:read')) return;
+    // Per account, not per role: an assistant (role `owner`) whose
+    // `social:read` is locked is just another viewer here.
+    if (userHasPermission(user.id, user.role, 'social:read')) return;
     const [admitted] = await this.admits(user.id, [row]);
     if (!admitted) {
       throw new ForbiddenException({ message: 'this broadcast is for subscribers', code: 'live_not_allowed' });
@@ -576,7 +825,7 @@ export class LiveService {
    */
   private async writeVideoSnippet(
     videoId: string,
-    change: { title?: string; categoryId?: string; tags?: string[] },
+    change: { title?: string; categoryId?: string; tags?: string[]; language?: string },
   ): Promise<void> {
     await this.call(async (token) => {
       const [video] = await this.google.videos(token, [videoId], 'snippet');
@@ -587,8 +836,13 @@ export class LiveService {
         description: current.description ?? '',
         categoryId: change.categoryId ?? current.categoryId ?? LIVE_DEFAULT_CATEGORY,
         ...(tags !== undefined ? { tags } : {}),
-        ...(current.defaultLanguage ? { defaultLanguage: current.defaultLanguage } : {}),
-        ...(current.defaultAudioLanguage ? { defaultAudioLanguage: current.defaultAudioLanguage } : {}),
+        // The teacher's language is both: the title/description's, and what is spoken.
+        ...(change.language
+          ? { defaultLanguage: change.language, defaultAudioLanguage: change.language }
+          : {
+              ...(current.defaultLanguage ? { defaultLanguage: current.defaultLanguage } : {}),
+              ...(current.defaultAudioLanguage ? { defaultAudioLanguage: current.defaultAudioLanguage } : {}),
+            }),
       });
     });
     await this.quota.spend(UNITS.videoUpdate);
@@ -628,6 +882,8 @@ export class LiveService {
     const now = new Date();
     const rows = await this.prisma.liveSession.findMany({
       where: {
+        // A rehearsal is never on the banner.
+        test: false,
         OR: [
           { status: { in: ['live', 'waiting'] } },
           { status: 'scheduled', scheduledStartAt: { lte: new Date(now.getTime() + BANNER_SOON_MS) } },
@@ -862,7 +1118,8 @@ export class LiveService {
     let wentLive = false;
     if (next === 'live' && row.status !== 'live') {
       data.startedAt = row.startedAt ?? parseTime(look.broadcast.snippet?.actualStartTime) ?? now;
-      wentLive = row.notifiedAt === null;
+      // A rehearsal tells nobody — and leaves `notifiedAt` empty, honestly.
+      wentLive = row.notifiedAt === null && !row.test;
       if (wentLive) data.notifiedAt = now;
     }
 
@@ -967,7 +1224,7 @@ export class LiveService {
 
   /** For each row, whether this account is in its audience. One grant read at most. */
   private async admits(userId: string, rows: readonly AudienceRow[]): Promise<boolean[]> {
-    if (rows.every((row) => audienceOf(row) === 'everyone')) return rows.map(() => true);
+    if (rows.every((row) => audienceOf(row) === 'everyone' && !row.test)) return rows.map(() => true);
     const rules = await this.rulesFor(rows);
     const now = new Date();
     const grants = rules.some((rule) => rule.kind === 'grants')
@@ -1022,6 +1279,11 @@ export class LiveService {
       ? await this.prisma.courseMonth.findMany({ where: { id: { in: monthIds } }, select: { id: true, title: true } })
       : [];
     const monthTitles = new Map(months.map((month) => [month.id, month.title]));
+    const lessonIds = rows.map((row) => row.lessonId).filter((id): id is string => Boolean(id));
+    const lessons = lessonIds.length
+      ? await this.prisma.lesson.findMany({ where: { id: { in: lessonIds } }, select: { id: true, courseId: true } })
+      : [];
+    const lessonCourse = new Map(lessons.map((lesson) => [lesson.id, lesson.courseId]));
 
     return rows.map((row) => {
       const usable = row.status === 'scheduled' || row.status === 'waiting' || row.status === 'live';
@@ -1063,6 +1325,16 @@ export class LiveService {
           thumbnailSetAt: row.thumbnailSetAt?.toISOString() ?? null,
           audience: audienceOf(row),
           audienceMonthId: row.audienceMonthId,
+          madeForKids: row.madeForKids,
+          language: row.language === 'en' ? 'en' : 'ar',
+          playlistId: row.playlistId,
+          test: row.test,
+          ads: (row.ads as LiveAds | null) ?? null,
+          chatSlowSeconds: row.chatSlowSeconds,
+          chatSubscribersOnly: row.chatSubscribersOnly,
+          // A lecture deleted since reads as never saved — the button comes back.
+          lessonId: row.lessonId && lessonCourse.has(row.lessonId) ? row.lessonId : null,
+          lessonCourseId: row.lessonId ? (lessonCourse.get(row.lessonId) ?? null) : null,
         },
         // The one place a YouTube address is shown — to staff, and only once
         // the teacher made the broadcast public on purpose.
@@ -1130,6 +1402,7 @@ export class LiveService {
       snippet?: { title?: string; description?: string; scheduledStartTime?: string };
       privacy?: string;
       content?: Partial<Omit<NonNullable<BroadcastPatch['contentDetails']>, 'enableEmbed' | 'monitorStream'>>;
+      monetization?: BroadcastPatch['monetizationDetails'];
     },
   ): Promise<void> {
     await this.call(async (token) => {
@@ -1149,6 +1422,7 @@ export class LiveService {
         };
       }
       if (change.privacy) patch.status = { privacyStatus: change.privacy };
+      if (change.monetization) patch.monetizationDetails = change.monetization;
       if (change.content) {
         const { boundStreamId: _bound, boundStreamLastUpdateTimeMs: _at, monitorStream, enableEmbed: _embed, ...kept } = current.contentDetails ?? {};
         // The old boolean and the preference must agree; the new choice wins.
@@ -1213,16 +1487,20 @@ export class LiveService {
     return error instanceof Error ? error : new BadGatewayException('could not reach YouTube');
   }
 
-  /** Google's own sentence from a mapped refusal, for the partial-save answer. */
-  private messageOf(error: HttpException): string {
-    const body = error.getResponse();
-    return body && typeof body === 'object' && 'message' in body ? String((body as { message: unknown }).message).slice(0, 200) : error.message;
-  }
-
   private reasonOf(error: HttpException): string | null {
     const body = error.getResponse();
     return body && typeof body === 'object' && 'reason' in body ? String((body as { reason: unknown }).reason) : null;
   }
+}
+
+/** Google's own sentence from a refused call, for a partial-save answer. */
+function errorText(error: unknown): string {
+  if (error instanceof HttpException) {
+    const body = error.getResponse();
+    if (body && typeof body === 'object' && 'message' in body) return String((body as { message: unknown }).message).slice(0, 200);
+    return error.message.slice(0, 200);
+  }
+  return error instanceof Error ? error.message.slice(0, 200) : 'unknown';
 }
 
 function toInt(value: string | undefined): number | null {

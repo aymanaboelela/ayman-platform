@@ -164,7 +164,16 @@ export interface RawChatMessage {
 export interface BroadcastPatch {
   id: string;
   snippet?: { title: string; description: string; scheduledStartTime: string; scheduledEndTime?: string };
+  /** Only `privacyStatus` is mutable on update; `selfDeclaredMadeForKids` is insert-only. */
   status?: { privacyStatus: string };
+  /**
+   * YouTube Partner Program channels only. `adsMonetizationStatus` is required;
+   * `cuepointSchedule` is required when it is `on` and must be absent when `off`.
+   */
+  monetizationDetails?: {
+    adsMonetizationStatus: 'on' | 'off';
+    cuepointSchedule?: { enabled: false } | { enabled: true; ytOptimizedCuepointConfig: 'low' | 'medium' | 'high' };
+  };
   contentDetails?: {
     monitorStream: { enableMonitorStream: boolean; broadcastStreamDelayMs?: number };
     /** Always true — in-platform playback depends on it. */
@@ -186,6 +195,18 @@ export interface BroadcastPatch {
 export interface BroadcastDraft {
   title: string;
   scheduledStartTime: string;
+  description?: string;
+  /** `unlisted` unless the teacher chose `public` (an «upcoming» card on the channel). */
+  privacy?: 'unlisted' | 'public';
+  /** Insert-only on `liveBroadcasts` — YouTube refuses to change it later. */
+  madeForKids?: boolean;
+}
+
+/** `playlists.list?mine=true` — what «قائمة التشغيل» offers. */
+export interface RawPlaylist {
+  id: string;
+  snippet?: { title?: string };
+  status?: { privacyStatus?: string };
 }
 
 export interface RawCaption {
@@ -485,8 +506,12 @@ export class YoutubeApiClient {
       { part: 'snippet,status,contentDetails' },
       accessToken,
       {
-        snippet: { title: draft.title, scheduledStartTime: draft.scheduledStartTime },
-        status: { privacyStatus: 'unlisted', selfDeclaredMadeForKids: false },
+        snippet: {
+          title: draft.title,
+          scheduledStartTime: draft.scheduledStartTime,
+          ...(draft.description ? { description: draft.description } : {}),
+        },
+        status: { privacyStatus: draft.privacy ?? 'unlisted', selfDeclaredMadeForKids: draft.madeForKids ?? false },
         contentDetails: {
           enableAutoStart: true,
           enableAutoStop: true,
@@ -559,9 +584,36 @@ export class YoutubeApiClient {
 
   /** 1 unit. Only the parts present in `patch` are sent. */
   async updateBroadcast(accessToken: string, patch: BroadcastPatch): Promise<RawBroadcast | null> {
-    const parts = (['snippet', 'status', 'contentDetails'] as const).filter((part) => patch[part] !== undefined);
+    const parts = (['snippet', 'status', 'contentDetails', 'monetizationDetails'] as const).filter((part) => patch[part] !== undefined);
     if (parts.length === 0) return null;
     return this.send<RawBroadcast>('PUT', 'liveBroadcasts', { part: parts.join(',') }, accessToken, patch);
+  }
+
+  /**
+   * «فاصل إعلاني» now. Neither `insertionOffsetTimeMs` nor `walltimeMs`, so it
+   * is inserted immediately and needs no monitor stream (ours has none).
+   */
+  async insertCuepoint(accessToken: string, broadcastId: string, durationSecs: number): Promise<void> {
+    await this.send('POST', 'liveBroadcasts/cuepoint', { id: broadcastId }, accessToken, { cueType: 'cueTypeAd', durationSecs });
+  }
+
+  /** The channel's own playlists (1 unit a page; the first 50 are plenty for a picker). */
+  async myPlaylists(accessToken: string): Promise<RawPlaylist[]> {
+    const body = await this.get<{ items?: RawPlaylist[] }>('playlists', { part: 'snippet,status', mine: 'true', maxResults: '50' }, accessToken);
+    return body.items ?? [];
+  }
+
+  /** 50 units. Answers with the new item's id, to take it back out later. */
+  async insertPlaylistItem(accessToken: string, playlistId: string, videoId: string): Promise<string | null> {
+    const item = await this.send<{ id?: string }>('POST', 'playlistItems', { part: 'snippet' }, accessToken, {
+      snippet: { playlistId, resourceId: { kind: 'youtube#video', videoId } },
+    });
+    return item?.id ?? null;
+  }
+
+  /** 50 units. 404 = already gone. */
+  async deletePlaylistItem(accessToken: string, itemId: string): Promise<void> {
+    await this.send('DELETE', 'playlistItems', { id: itemId }, accessToken);
   }
 
   /** 5 units a page. */
