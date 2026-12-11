@@ -32,7 +32,7 @@ import { MAX_YOUTUBE_THUMBNAIL_BYTES } from '@ayman/contracts/youtube/studio';
 import { CurrentUser, type AuthenticatedUser } from '../../auth/decorators/current-user.decorator';
 import { RequireFeature } from '../../auth/decorators/require-feature.decorator';
 import { RequirePermission } from '../../auth/decorators/require-permission.decorator';
-import { roleHasPermission } from '../../auth/permissions';
+import { userHasPermission } from '../../auth/permissions';
 import { LiveChatRealtime, WATCHING_TTL_S } from './live-chat-realtime';
 import { LiveChatService, frameForStudent } from './live-chat.service';
 import { LiveAdBreakDto, LiveChatMuteDto, LiveChatPostDto, LiveSaveLessonDto, LiveSettingsDto, LiveTeacherChatPostDto } from './live.dto';
@@ -188,13 +188,15 @@ export class LiveAdminChatController {
   /**
    * «حفظ التسجيل كدرس». The guard reads ONE permission per route, so the
    * second — `lesson:write`, since it creates a lecture in a course — is
-   * checked here.
+   * checked here, the way the guard checks: per ACCOUNT (`userHasPermission`
+   * — an assistant is role `owner` with a per-account «اقفل», and an agent
+   * key is narrower than its creator), never per role.
    */
   @RequirePermission('social:publish')
   @Post('lesson')
   @UsePipes(ZodValidationPipe)
   saveLesson(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: LiveSaveLessonDto): Promise<LiveSessionAdmin> {
-    if (!roleHasPermission(user.role, 'lesson:write')) throw new ForbiddenException('lesson:write required');
+    if (!userHasPermission(user.id, user.role, 'lesson:write')) throw new ForbiddenException('lesson:write required');
     return this.live.saveAsLesson(id, body);
   }
 

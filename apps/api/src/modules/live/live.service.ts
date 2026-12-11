@@ -33,7 +33,7 @@ import {
 import { LessonCreateSchema } from '@ayman/contracts/content';
 import { LessonVideoInputSchema, mirrorPlaylistUrl, mirrorPrefix } from '@ayman/contracts/video';
 import { AuditService } from '../../audit/audit.service';
-import { roleHasPermission } from '../../auth/permissions';
+import { userHasPermission } from '../../auth/permissions';
 import { isFeatureEnabled } from '../../common/entitlements';
 import { loadEnv } from '../../config/env';
 import type { LiveSession } from '../../generated/prisma/client';
@@ -806,7 +806,9 @@ export class LiveService {
    * all come through here: staff, or the broadcast's chosen audience.
    */
   async assertCanWatch(user: { id: string; role: string }, row: AudienceRow): Promise<void> {
-    if (roleHasPermission(user.role, 'social:read')) return;
+    // Per account, not per role: an assistant (role `owner`) whose
+    // `social:read` is locked is just another viewer here.
+    if (userHasPermission(user.id, user.role, 'social:read')) return;
     const [admitted] = await this.admits(user.id, [row]);
     if (!admitted) {
       throw new ForbiddenException({ message: 'this broadcast is for subscribers', code: 'live_not_allowed' });

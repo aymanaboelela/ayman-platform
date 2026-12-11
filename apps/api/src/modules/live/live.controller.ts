@@ -5,7 +5,7 @@ import type { LiveAdminState, LiveNow, LivePlaylists, LiveSessionAdmin, LiveWatc
 import { CurrentUser, type AuthenticatedUser } from '../../auth/decorators/current-user.decorator';
 import { RequireFeature } from '../../auth/decorators/require-feature.decorator';
 import { RequirePermission } from '../../auth/decorators/require-permission.decorator';
-import { roleHasPermission } from '../../auth/permissions';
+import { userHasPermission } from '../../auth/permissions';
 import { LiveCreateDto, LiveTransitionDto } from './live.dto';
 import { LiveService } from './live.service';
 
@@ -34,7 +34,9 @@ export class LiveAdminController {
   @RequirePermission('social:read')
   @Get()
   state(@CurrentUser() user: AuthenticatedUser): Promise<LiveAdminState> {
-    return this.live.state(roleHasPermission(user.role, 'social:publish'));
+    // Per account, like the guard: a role check would hand the stream key to
+    // an assistant whose «النشر» is locked, or to a read-only agent key.
+    return this.live.state(userHasPermission(user.id, user.role, 'social:publish'));
   }
 
   @RequirePermission('social:publish')
@@ -55,7 +57,7 @@ export class LiveAdminController {
   @RequirePermission('social:read')
   @Get(':id')
   one(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string): Promise<LiveSessionAdmin> {
-    return this.live.one(id, roleHasPermission(user.role, 'social:publish'));
+    return this.live.one(id, userHasPermission(user.id, user.role, 'social:publish'));
   }
 
   @RequirePermission('social:publish')
