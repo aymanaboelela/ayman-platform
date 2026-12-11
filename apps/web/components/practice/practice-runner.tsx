@@ -104,6 +104,8 @@ export function PracticeRunner({
   const [set, setSet] = useState<PracticePublicSet | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** A load in flight from EITHER path — the button or the `?start=1` auto-start (which may not set state in its effect). */
+  const inflight = useRef(false);
   const total = set?.questions.length ?? summary.questionCount;
   const id = bestKey(summary.year, summary.track, summary.lessonCode);
   /*
@@ -142,6 +144,7 @@ export function PracticeRunner({
       window.location.assign(practiceGateHref(summary.year, summary.track, summary.lessonCode));
       return;
     }
+    inflight.current = false;
     setLoading(false);
     if (result.kind === 'failed') {
       setFailed(true);
@@ -156,7 +159,8 @@ export function PracticeRunner({
       begin(set.questions);
       return;
     }
-    if (loading) return;
+    if (loading || inflight.current) return;
+    inflight.current = true;
     setLoading(true);
     setFailed(false);
     void load(summary).then(settle);
@@ -167,6 +171,7 @@ export function PracticeRunner({
   // touched once the read resolves, never synchronously in the effect.
   useEffect(() => {
     if (!consumeStartParam()) return;
+    inflight.current = true;
     void load(summary).then(settle);
     // Once, on mount — the summary is fixed for the page's lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
