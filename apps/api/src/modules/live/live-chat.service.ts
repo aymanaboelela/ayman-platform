@@ -145,11 +145,22 @@ export class LiveChatService {
     if (!row.chatEnabled) throw new ForbiddenException({ message: 'the chat is off', code: 'live_chat_off' });
     if (row.mutedUserIds.includes(viewer.id)) throw new ForbiddenException({ message: 'muted', code: 'live_chat_muted' });
 
-    // One message per student per few seconds — a held-down Enter is not a conversation.
+    if (row.chatSubscribersOnly && !(await this.hasLiveSubscription(viewer.id))) {
+      throw new ForbiddenException({ message: 'subscribers only', code: 'live_chat_subscribers_only' });
+    }
+
+    // One message per student per few seconds — a held-down Enter is not a
+    // conversation. «وضع البطء» stretches the same window.
+    const cooldown = Math.max(STUDENT_COOLDOWN_S, row.chatSlowSeconds);
     const fresh = await this.redis
-      .set(`live:chat:cd:${liveId}:${viewer.id}`, '1', 'EX', STUDENT_COOLDOWN_S, 'NX')
+      .set(`live:chat:cd:${liveId}:${viewer.id}`, '1', 'EX', cooldown, 'NX')
       .catch(() => 'OK');
-    if (fresh !== 'OK') throw new HttpException({ statusCode: 429, message: 'slow down', code: 'live_chat_slow' }, 429);
+    if (fresh !== 'OK') {
+      throw new HttpException(
+        { statusCode: 429, message: 'slow down', code: 'live_chat_slow', seconds: row.chatSlowSeconds > STUDENT_COOLDOWN_S ? row.chatSlowSeconds : null },
+        429,
+      );
+    }
     // A busy room is not this student's fault: their own 4 s wait is handed back.
     await this.assertRoomFits(liveId).catch(async (error: unknown) => {
       await this.redis.del(`live:chat:cd:${liveId}:${viewer.id}`).catch(() => undefined);
@@ -164,6 +175,26 @@ export class LiveChatService {
 
     if (row.studentsToYoutube) void this.toYoutube(row, message, youtubeTextOf(message));
     return toStudent(admin, viewer.id);
+  }
+
+  /**
+   * «الكتابة للمشتركين بس» — any live PAID grant on the platform (a course,
+   * term, month or subject subscription). The free platform-wide grant does
+   * not count: that is exactly the account the switch is for.
+   */
+  private async hasLiveSubscription(userId: string): Promise<boolean> {
+    const now = new Date();
+    const grant = await this.prisma.accessGrant.findFirst({
+      where: {
+        userId,
+        revokedAt: null,
+        scope: { notIn: ['platform', 'unassigned'] },
+        validFrom: { lte: now },
+        OR: [{ validUntil: null }, { validUntil: { gt: now } }],
+      },
+      select: { id: true },
+    });
+    return grant !== null;
   }
 
   /**

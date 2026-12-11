@@ -481,3 +481,98 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ── «تجربة» — a rehearsal reads as one at a glance: its own hue, dashed ──── */
+.live-test {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px dashed color-mix(in oklab, var(--viz-5) 45%, var(--n-1));
+  border-radius: var(--r-md);
+  background: color-mix(in oklab, var(--viz-5) 6%, var(--n-1));
+  color: var(--n-12);
+  cursor: pointer;
+}
+.live-test input {
+  margin-block-start: 0.3rem;
+  accent-color: var(--viz-5);
+}
+.live-test span {
+  display: grid;
+  gap: 0.2rem;
+}
+.live-test small {
+  color: var(--n-11);
+  font-size: var(--fs-text-xs);
+  line-height: 1.6;
+}
+.live-test--on {
+  border-style: solid;
+  background: color-mix(in oklab, var(--viz-5) 16%, var(--n-1));
+}
+.live-card--test,
+.live-session--test {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--viz-5) 55%, var(--n-1));
+}
+.live-pill--test {
+  --live-hue: var(--viz-5);
+}
+.live-note--test {
+  background: color-mix(in oklab, var(--viz-5) 12%, var(--n-1));
+  color: var(--n-12);
+}
+.live-note--test .live-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.live-chip--disabled {
+  opacity: 0.5;
+}
+
+/* «مخصص للأطفال» after creation: a fact, not a control. */
+.live-fixed {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+}
+
+/* ── One-line action strips on a session: ad break, saved lecture ───────── */
+.live-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--r-md);
+  color: var(--n-12);
+  font-size: var(--fs-text-sm);
+}
+.live-strip--ads {
+  background: color-mix(in oklab, var(--viz-1) 10%, var(--n-1));
+}
+.live-strip--ads > svg {
+  color: var(--viz-1);
+}
+.live-strip--lesson {
+  background: color-mix(in oklab, var(--viz-2) 12%, var(--n-1));
+}
+.live-strip--lesson > svg {
+  color: var(--viz-2);
+}
+.live-panel--lesson > .live-panel__summary {
+  color: var(--viz-2);
+}
+.live-input--short {
+  inline-size: auto;
+  min-inline-size: 7rem;
+}
+.live-field__label--row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}

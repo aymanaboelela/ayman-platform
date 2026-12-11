@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LiveCreateSchema, LiveSettingsSchema, utf8Bytes } from '@ayman/contracts/live';
+import { LiveAdBreakSchema, LiveCreateSchema, LiveSaveLessonSchema, LiveSettingsSchema, utf8Bytes } from '@ayman/contracts/live';
 
 describe('live title and description, as YouTube counts them', () => {
   it('measures the description in UTF-8 bytes — an Arabic letter is two', () => {
@@ -44,5 +44,45 @@ describe('«مين يتفرّج» on create', () => {
     expect(LiveSettingsSchema.safeParse({ audience: 'month', audienceMonthId: MONTH }).success).toBe(true);
     expect(LiveSettingsSchema.safeParse({ audience: 'subscribers', courseIds: [COURSE] }).success).toBe(true);
     expect(LiveSettingsSchema.safeParse({ audienceMonthId: 'not-a-uuid' }).success).toBe(false);
+  });
+});
+
+describe('the rest of the studio (2026-12-11)', () => {
+  const base = { title: 'مراجعة', courseIds: ['11111111-1111-4111-8111-111111111111'] };
+
+  it('creates unlisted, Arabic, Education, not for kids and not a test by default', () => {
+    expect(LiveCreateSchema.parse(base)).toMatchObject({
+      privacy: 'unlisted',
+      language: 'ar',
+      categoryId: '27',
+      madeForKids: false,
+      test: false,
+      playlistId: null,
+      description: '',
+      tags: [],
+    });
+  });
+
+  it('never makes a public rehearsal', () => {
+    expect(LiveCreateSchema.safeParse({ ...base, test: true, privacy: 'public' }).success).toBe(false);
+    expect(LiveCreateSchema.safeParse({ ...base, test: true }).success).toBe(true);
+  });
+
+  it('offers only the slow-mode steps, ad choices and ad-break lengths the screen shows', () => {
+    expect(LiveSettingsSchema.safeParse({ chatSlowSeconds: 30, ads: 'auto' }).success).toBe(true);
+    expect(LiveSettingsSchema.safeParse({ chatSlowSeconds: 7 }).success).toBe(false);
+    expect(LiveSettingsSchema.safeParse({ ads: 'sometimes' }).success).toBe(false);
+    expect(LiveAdBreakSchema.safeParse({ durationSecs: 60 }).success).toBe(true);
+    expect(LiveAdBreakSchema.safeParse({ durationSecs: 45 }).success).toBe(false);
+  });
+
+  it('takes a playlist id, or null to leave the playlist', () => {
+    expect(LiveSettingsSchema.safeParse({ playlistId: 'PLabcdefghij' }).success).toBe(true);
+    expect(LiveSettingsSchema.safeParse({ playlistId: null }).success).toBe(true);
+    expect(LiveSettingsSchema.safeParse({ playlistId: 'bad id!' }).success).toBe(false);
+  });
+
+  it('saves a recording as a draft lecture unless told to publish', () => {
+    expect(LiveSaveLessonSchema.parse({ sectionId: '11111111-1111-4111-8111-111111111111', title: 'درس' })).toMatchObject({ publish: false });
   });
 });

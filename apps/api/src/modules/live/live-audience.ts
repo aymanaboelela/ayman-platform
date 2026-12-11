@@ -26,6 +26,12 @@ export interface AudienceRow {
   audience: string;
   courseIds: readonly string[];
   audienceMonthId: string | null;
+  /**
+   * «تجربة» — a rehearsal admits NO student, whatever the audience says:
+   * no watch page, no chat, no banner, no notification. Staff still pass
+   * (`assertCanWatch` lets `social:read` through before any rule).
+   */
+  test?: boolean;
 }
 
 export interface AudienceCourse {
@@ -68,6 +74,7 @@ export function audienceOf(row: AudienceRow): LiveAudience {
 }
 
 export function audienceRule(row: AudienceRow, facts: AudienceFacts): Rule {
+  if (row.test) return { kind: 'nobody' };
   const audience = audienceOf(row);
   if (audience === 'everyone') return { kind: 'everyone' };
 

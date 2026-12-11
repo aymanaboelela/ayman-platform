@@ -31,7 +31,7 @@ function scriptedFetch(routes: [RegExp, Handler][]) {
   return { fetchFn, calls };
 }
 
-function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Handler][]; watched?: boolean; canWatch?: boolean; spent?: number; redisDown?: boolean } = {}) {
+function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Handler][]; watched?: boolean; canWatch?: boolean; spent?: number; redisDown?: boolean; subscribed?: boolean } = {}) {
   const session: Record<string, unknown> = {
     id: LIVE,
     status: 'live',
@@ -44,6 +44,8 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
     studentsToYoutube: false,
     chatPageToken: null,
     chatNextPollAt: null,
+    chatSlowSeconds: 0,
+    chatSubscribersOnly: false,
     ...options.session,
   };
   const messages = new Map<string, Record<string, unknown>>();
@@ -64,6 +66,11 @@ function kit(options: { session?: Record<string, unknown>; routes?: [RegExp, Han
       }
       return 1;
     }),
+    accessGrant: {
+      findFirst: jest.fn(async ({ where }: { where: { scope: { notIn: string[] } } }) =>
+        options.subscribed && !where.scope.notIn.includes('course') ? { id: 'grant-1' } : null,
+      ),
+    },
     liveSession: {
       findMany: jest.fn(async () => [session]),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => Object.assign(session, data)),
@@ -463,5 +470,25 @@ describe('the live quota cap', () => {
     expect(liveDailyUnits('2500')).toBe(2_500);
     expect(liveDailyUnits('99999')).toBe(10_000);
     expect(liveDailyUnits('nope')).toBe(6_000);
+  });
+});
+
+describe('LiveChatService — «وضع البطء» and «المشتركين بس»', () => {
+  it('stretches one student’s wait to the slow-mode window and says how long', async () => {
+    const k = kit({ session: { chatSlowSeconds: 30 } });
+    await k.service.postAsStudent(STUDENT, LIVE, 'أول');
+    const error = await k.service.postAsStudent(STUDENT, LIVE, 'تاني').catch((caught: unknown) => caught);
+    expect((error as HttpException).getResponse()).toMatchObject({ code: 'live_chat_slow', seconds: 30 });
+    const cooldown = k.redis.set.mock.calls.find((call) => String(call[0]).startsWith('live:chat:cd:'))!;
+    expect(cooldown).toEqual([expect.any(String), '1', 'EX', 30, 'NX']);
+  });
+
+  it('lets only an account with a live paid grant write when «المشتركين بس» is on', async () => {
+    const off = kit({ session: { chatSubscribersOnly: true } });
+    const refused = await off.service.postAsStudent(STUDENT, LIVE, 'x').catch((caught: unknown) => caught);
+    expect((refused as HttpException).getResponse()).toMatchObject({ code: 'live_chat_subscribers_only' });
+
+    const on = kit({ session: { chatSubscribersOnly: true }, subscribed: true });
+    await expect(on.service.postAsStudent(STUDENT, LIVE, 'x')).resolves.toMatchObject({ body: 'x' });
   });
 });

@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, UsePipes } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UsePipes } from '@nestjs/common';
 import { Throttle, seconds } from '@nestjs/throttler';
 import { ZodValidationPipe } from 'nestjs-zod';
-import type { LiveAdminState, LiveNow, LiveSessionAdmin, LiveWatch } from '@ayman/contracts/live';
+import type { LiveAdminState, LiveNow, LivePlaylists, LiveSessionAdmin, LiveWatch } from '@ayman/contracts/live';
 import { CurrentUser, type AuthenticatedUser } from '../../auth/decorators/current-user.decorator';
 import { RequireFeature } from '../../auth/decorators/require-feature.decorator';
 import { RequirePermission } from '../../auth/decorators/require-permission.decorator';
@@ -42,6 +42,14 @@ export class LiveAdminController {
   @Post()
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: LiveCreateDto): Promise<LiveSessionAdmin> {
     return this.live.create(body, user.id);
+  }
+
+  /** Declared before `:id`, which would otherwise take «playlists» for an id. */
+  @RequirePermission('social:publish')
+  @Throttle({ short: { limit: 2, ttl: seconds(1) }, medium: { limit: 20, ttl: seconds(60) } })
+  @Get('playlists')
+  playlists(@Query('fresh') fresh?: string): Promise<LivePlaylists> {
+    return this.live.playlists(fresh === '1');
   }
 
   @RequirePermission('social:read')

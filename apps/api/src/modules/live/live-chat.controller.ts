@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ForbiddenException,
   Controller,
   Delete,
   Get,
@@ -31,9 +32,10 @@ import { MAX_YOUTUBE_THUMBNAIL_BYTES } from '@ayman/contracts/youtube/studio';
 import { CurrentUser, type AuthenticatedUser } from '../../auth/decorators/current-user.decorator';
 import { RequireFeature } from '../../auth/decorators/require-feature.decorator';
 import { RequirePermission } from '../../auth/decorators/require-permission.decorator';
+import { roleHasPermission } from '../../auth/permissions';
 import { LiveChatRealtime, WATCHING_TTL_S } from './live-chat-realtime';
 import { LiveChatService, frameForStudent } from './live-chat.service';
-import { LiveChatMuteDto, LiveChatPostDto, LiveSettingsDto, LiveTeacherChatPostDto } from './live.dto';
+import { LiveAdBreakDto, LiveChatMuteDto, LiveChatPostDto, LiveSaveLessonDto, LiveSettingsDto, LiveTeacherChatPostDto } from './live.dto';
 import { LiveService, type LiveUploadFile } from './live.service';
 
 const PING_MS = 20_000;
@@ -171,6 +173,29 @@ export class LiveAdminChatController {
   thumbnail(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() file?: LiveUploadFile): Promise<LiveSessionAdmin> {
     if (!file) throw new BadRequestException('no file uploaded');
     return this.live.setThumbnail(id, file);
+  }
+
+  /** «فاصل إعلاني» — one per press; YouTube itself spaces them. */
+  @RequirePermission('social:publish')
+  @Throttle({ short: { limit: 1, ttl: seconds(10) }, medium: { limit: 6, ttl: seconds(600) } })
+  @Post('ad-break')
+  @HttpCode(204)
+  @UsePipes(ZodValidationPipe)
+  async adBreak(@Param('id', ParseUUIDPipe) id: string, @Body() body: LiveAdBreakDto): Promise<void> {
+    await this.live.adBreak(id, body);
+  }
+
+  /**
+   * «حفظ التسجيل كدرس». The guard reads ONE permission per route, so the
+   * second — `lesson:write`, since it creates a lecture in a course — is
+   * checked here.
+   */
+  @RequirePermission('social:publish')
+  @Post('lesson')
+  @UsePipes(ZodValidationPipe)
+  saveLesson(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: LiveSaveLessonDto): Promise<LiveSessionAdmin> {
+    if (!roleHasPermission(user.role, 'lesson:write')) throw new ForbiddenException('lesson:write required');
+    return this.live.saveAsLesson(id, body);
   }
 
   @RequirePermission('social:read')

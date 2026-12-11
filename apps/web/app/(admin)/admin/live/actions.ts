@@ -1,7 +1,10 @@
 'use server';
 
 import {
+  LivePlaylistsSchema,
   LiveSessionAdminSchema,
+  type LivePlaylists,
+  type LiveSaveLessonInput,
   type LiveCreateInput,
   type LiveSettingsInput,
   type LiveSessionAdmin,
@@ -63,4 +66,22 @@ export async function deleteLiveAction(id: string): Promise<ActionResult<null>> 
 /** «إعدادات البث» — only the fields that changed; the API makes one YouTube call for them. */
 export async function updateLiveSettingsAction(id: string, input: LiveSettingsInput): Promise<ActionResult<LiveSessionAdmin>> {
   return attempt(() => adminSend('POST', one(id, '/settings'), input, LiveSessionAdminSchema), true);
+}
+
+/** «قائمة التشغيل» — the channel's playlists (cached ten minutes by the API; `fresh` asks again). */
+export async function listPlaylistsAction(fresh = false): Promise<ActionResult<LivePlaylists>> {
+  return attempt(() => adminGet(`/api/admin/live/playlists${fresh ? '?fresh=1' : ''}`, LivePlaylistsSchema));
+}
+
+/** «فاصل إعلاني» — while on air. */
+export async function adBreakAction(id: string, durationSecs: number): Promise<ActionResult<null>> {
+  return attempt(async () => {
+    await adminSendVoid('POST', one(id, '/ad-break'), { durationSecs });
+    return null;
+  });
+}
+
+/** «حفظ التسجيل كدرس». */
+export async function saveLessonAction(id: string, input: LiveSaveLessonInput): Promise<ActionResult<LiveSessionAdmin>> {
+  return attempt(() => adminSend('POST', one(id, '/lesson'), input, LiveSessionAdminSchema), true);
 }

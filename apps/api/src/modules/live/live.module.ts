@@ -12,6 +12,7 @@ import { LiveChatRealtime } from './live-chat-realtime';
 import { LiveChatService } from './live-chat.service';
 import { LiveAdminController, LiveController } from './live.controller';
 import { LiveService } from './live.service';
+import { ContentModule } from '../content/content.module';
 import { LiveSweeper } from './live-sweeper.service';
 
 /**
@@ -21,7 +22,8 @@ import { LiveSweeper } from './live-sweeper.service';
  * without `ScheduleModule`. The chat's Redis subscriber is closed on shutdown.
  */
 @Module({
-  imports: [AuditModule, RedisModule, NotificationsModule, VideoMirrorModule, YoutubeStudioModule],
+  // ContentModule: «حفظ التسجيل كدرس» creates the lecture through `LessonService`.
+  imports: [AuditModule, RedisModule, NotificationsModule, VideoMirrorModule, YoutubeStudioModule, ContentModule],
   // The chat controllers are listed BEFORE the broadcast ones: `admin/live/:id/chat`
   // must not be read as `admin/live/:id` with a tail.
   controllers: [LiveChatController, LiveAdminChatController, LiveAdminController, LiveController],

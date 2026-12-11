@@ -29,7 +29,17 @@ export function liveErrorText(status: number | null, payload: unknown): string {
   if (body.code === 'live_chat_already_muted') return e.alreadyMuted;
   if (body.code === 'live_month_missing') return e.monthMissing;
   if (body.code === 'live_need_course') return liveCopy.admin.create.needCourse;
-  if (body.code === 'live_partial_save') return e.partialSave(message.replace(/^saved, except category\/tags: /, ''));
+  if (body.code === 'live_partial_save') {
+    const parts = Array.isArray((body as { parts?: unknown }).parts) ? ((body as { parts: unknown[] }).parts as string[]) : [];
+    const reason = typeof (body as { reason?: unknown }).reason === 'string' ? String((body as { reason: string }).reason) : message;
+    const what = parts.map((part) => e.partialParts[part] ?? part).join('، ');
+    return e.partialSave(what || e.partialParts.snippet!, reason);
+  }
+  if (body.code === 'live_test_public') return e.testPublic;
+  if (body.code === 'live_not_live') return e.notLive;
+  if (body.code === 'live_lesson_exists') return e.lessonExists;
+  if (body.code === 'live_lesson_not_ended') return e.lessonNotEnded;
+  if (body.code === 'live_section_missing') return e.sectionMissing;
   if (body.code === 'youtube' && message) return e.youtube(message);
   if (status === 429) return e.throttled;
   return e.generic;
@@ -44,6 +54,10 @@ export function liveChatErrorText(status: number | null, payload: unknown): stri
   if (code === 'live_chat_off') return c.off;
   if (code === 'live_chat_closed') return c.closed;
   if (code === 'live_chat_busy') return c.busy;
-  if (code === 'live_chat_slow' || status === 429) return c.slow;
+  if (code === 'live_chat_subscribers_only') return c.subscribersOnly;
+  if (code === 'live_chat_slow' || status === 429) {
+    const seconds = payload && typeof payload === 'object' ? (payload as { seconds?: unknown }).seconds : null;
+    return typeof seconds === 'number' && seconds > 0 ? c.slowFor(seconds) : c.slow;
+  }
   return c.failed;
 }

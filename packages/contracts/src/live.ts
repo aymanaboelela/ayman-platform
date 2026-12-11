@@ -63,30 +63,6 @@ export const LIVE_AUDIENCES = ['everyone', 'subscribers', 'month'] as const;
 export const LiveAudienceSchema = z.enum(LIVE_AUDIENCES);
 export type LiveAudience = z.infer<typeof LiveAudienceSchema>;
 
-export const LiveCreateSchema = z
-  .object({
-    title: LiveTitleSchema,
-    audience: LiveAudienceSchema.default('subscribers'),
-    /** Whose subscribers may watch — at least one for `subscribers`. For
-     *  `month` the server replaces it with the month's own course. */
-    courseIds: z.array(z.uuid()).max(30).default([]),
-    /** Required for `month`, ignored otherwise. */
-    audienceMonthId: z.uuid().nullable().default(null),
-    /** `null` = start now (the broadcast waits for the encoder). */
-    scheduledStartAt: z.iso.datetime().nullable().default(null),
-    deleteAfterHours: LiveDeleteAfterSchema.nullable().default(null),
-  })
-  .strict()
-  .superRefine((input, ctx) => {
-    if (input.audience === 'subscribers' && input.courseIds.length === 0) {
-      ctx.addIssue({ code: 'custom', path: ['courseIds'], message: 'pick at least one course' });
-    }
-    if (input.audience === 'month' && !input.audienceMonthId) {
-      ctx.addIssue({ code: 'custom', path: ['audienceMonthId'], message: 'pick the month' });
-    }
-  });
-export type LiveCreateInput = z.infer<typeof LiveCreateSchema>;
-
 /* ── Phase 2: everything YouTube lets a broadcast change ────────────────── */
 
 /** `embeddable` is NOT here on purpose: in-platform playback needs it, so it is always on. */
@@ -105,10 +81,79 @@ export const LIVE_DEFAULT_CATEGORY = '27';
 export const LIVE_CATEGORIES = ['27', '28', '22', '24', '26', '25'] as const;
 
 /** One tag ≤ 60 characters, all tags together ≤ 500 — YouTube's own ceiling. */
-const TagsSchema = z
+export const LiveTagsSchema = z
   .array(z.string().trim().min(1).max(60))
   .max(30)
   .refine((tags) => tags.join(',').length <= 500, { message: 'tags too long' });
+
+/** `snippet.defaultLanguage` / `defaultAudioLanguage` — what the teacher speaks. */
+export const LIVE_LANGUAGES = ['ar', 'en'] as const;
+export const LiveLanguageSchema = z.enum(LIVE_LANGUAGES);
+export type LiveLanguage = z.infer<typeof LiveLanguageSchema>;
+
+/**
+ * «الإعلانات» — `liveBroadcasts.monetizationDetails`, open to YouTube Partner
+ * Program channels only (YouTube refuses it elsewhere, and says why):
+ *   · `off`  — no ads on this broadcast.
+ *   · `on`   — monetized; ad breaks only when the teacher presses «فاصل إعلاني».
+ *   · `auto` — monetized, and YouTube places mid-rolls by itself (`ytOptimized: medium`).
+ * `null` on a broadcast = never touched from here (the channel's own default).
+ */
+export const LIVE_ADS = ['off', 'on', 'auto'] as const;
+export const LiveAdsSchema = z.enum(LIVE_ADS);
+export type LiveAds = z.infer<typeof LiveAdsSchema>;
+
+/** «فاصل إعلاني» lengths — `liveBroadcasts.cuepoint`'s `durationSecs`. */
+export const LIVE_AD_BREAK_SECONDS = [30, 60, 90, 120] as const;
+
+/** Platform chat «وضع البطء» — seconds between two messages of one student. */
+export const LIVE_CHAT_SLOW_SECONDS = [0, 10, 30, 60, 120] as const;
+export const LiveChatSlowSchema = z
+  .number()
+  .int()
+  .refine((value) => (LIVE_CHAT_SLOW_SECONDS as readonly number[]).includes(value));
+
+/** A channel playlist id (`PL…`, or any of YouTube's other playlist prefixes). */
+export const LivePlaylistIdSchema = z.string().regex(/^[A-Za-z0-9_-]{10,64}$/);
+
+export const LiveCreateSchema = z
+  .object({
+    title: LiveTitleSchema,
+    audience: LiveAudienceSchema.default('subscribers'),
+    /** Whose subscribers may watch — at least one for `subscribers`. For
+     *  `month` the server replaces it with the month's own course. */
+    courseIds: z.array(z.uuid()).max(30).default([]),
+    /** Required for `month`, ignored otherwise. */
+    audienceMonthId: z.uuid().nullable().default(null),
+    /** `null` = start now (the broadcast waits for the encoder). */
+    scheduledStartAt: z.iso.datetime().nullable().default(null),
+    deleteAfterHours: LiveDeleteAfterSchema.nullable().default(null),
+    /** Prefilled from `LiveAdminState.descriptionTemplate`; the teacher edits it. */
+    description: LiveDescriptionSchema.default(''),
+    /** «قادم» on the channel needs `public`. `private` waits for the R2 copy, so it is not offered here. */
+    privacy: z.enum(['unlisted', 'public']).default('unlisted'),
+    categoryId: z.string().regex(/^\d{1,3}$/).default(LIVE_DEFAULT_CATEGORY),
+    tags: LiveTagsSchema.default([]),
+    language: LiveLanguageSchema.default('ar'),
+    /** YouTube takes this on insert ONLY — it cannot change afterwards. */
+    madeForKids: z.boolean().default(false),
+    playlistId: LivePlaylistIdSchema.nullable().default(null),
+    /** «تجربة» — staff only, no notification, no banner, never public. */
+    test: z.boolean().default(false),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (input.test && input.privacy === 'public') {
+      ctx.addIssue({ code: 'custom', path: ['privacy'], message: 'a test broadcast is never public' });
+    }
+    if (input.audience === 'subscribers' && input.courseIds.length === 0) {
+      ctx.addIssue({ code: 'custom', path: ['courseIds'], message: 'pick at least one course' });
+    }
+    if (input.audience === 'month' && !input.audienceMonthId) {
+      ctx.addIssue({ code: 'custom', path: ['audienceMonthId'], message: 'pick the month' });
+    }
+  });
+export type LiveCreateInput = z.infer<typeof LiveCreateSchema>;
 
 export const LiveSettingsSchema = z
   .object({
@@ -116,7 +161,15 @@ export const LiveSettingsSchema = z
     description: LiveDescriptionSchema,
     scheduledStartAt: z.iso.datetime().nullable(),
     categoryId: z.string().regex(/^\d{1,3}$/),
-    tags: TagsSchema,
+    tags: LiveTagsSchema,
+    language: LiveLanguageSchema,
+    /** `null` = take it out of the playlist it is in. */
+    playlistId: LivePlaylistIdSchema.nullable(),
+    /** Changes only before the broadcast is on air. */
+    test: z.boolean(),
+    ads: LiveAdsSchema,
+    chatSlowSeconds: LiveChatSlowSchema,
+    chatSubscribersOnly: z.boolean(),
     privacy: LivePrivacySchema,
     enableDvr: z.boolean(),
     latency: LiveLatencySchema,
@@ -160,6 +213,17 @@ export const LiveSettingsViewSchema = z.object({
   thumbnailSetAt: z.iso.datetime().nullable(),
   audience: LiveAudienceSchema,
   audienceMonthId: z.string().nullable(),
+  madeForKids: z.boolean(),
+  language: LiveLanguageSchema,
+  playlistId: z.string().nullable(),
+  test: z.boolean(),
+  ads: LiveAdsSchema.nullable(),
+  chatSlowSeconds: z.number().int(),
+  chatSubscribersOnly: z.boolean(),
+  /** The lecture the recording was saved as from this screen. */
+  lessonId: z.string().nullable(),
+  /** That lecture's course, for the «فتح الدرس» link. */
+  lessonCourseId: z.string().nullable(),
 });
 export type LiveSettingsView = z.infer<typeof LiveSettingsViewSchema>;
 
@@ -294,10 +358,49 @@ export const LiveAdminStateSchema = z.object({
       year: z.number().int().nullable(),
       /** For «مشتركين شهر معيّن», in the course's own month order. */
       months: z.array(z.object({ id: z.string(), title: z.string(), monthIndex: z.number().int() })),
+      /** For «حفظ التسجيل كدرس» — the course's units, in order. */
+      sections: z.array(z.object({ id: z.string(), title: z.string() })),
     }),
   ),
   sessions: z.array(LiveSessionAdminSchema),
+  /** What a new broadcast's description starts as: the last one written here, or the house template. */
+  descriptionTemplate: z.string(),
+  /** The house template itself, for «رجوع للقالب». */
+  defaultDescription: z.string(),
+  /** The stack keeps an R2 copy of recordings (needed for «حفظ التسجيل كدرس» to play on the tablet). */
+  mirrorEnabled: z.boolean(),
 });
+
+/** The channel's own playlists, for «قائمة التشغيل». */
+export const LivePlaylistsSchema = z.object({
+  items: z.array(z.object({ id: z.string(), title: z.string(), privacy: z.string().nullable() })),
+});
+export type LivePlaylists = z.infer<typeof LivePlaylistsSchema>;
+
+/** «فاصل إعلاني» now — `liveBroadcasts.cuepoint`, while on air. */
+export const LiveAdBreakSchema = z
+  .object({
+    durationSecs: z
+      .number()
+      .int()
+      .refine((value) => (LIVE_AD_BREAK_SECONDS as readonly number[]).includes(value)),
+  })
+  .strict();
+export type LiveAdBreakInput = z.infer<typeof LiveAdBreakSchema>;
+
+/**
+ * «حفظ التسجيل كدرس» — a new video lecture at the end of `sectionId`, playing
+ * the recording (and its R2 copy once ready). Saving it keeps the recording:
+ * the timer stops deleting it.
+ */
+export const LiveSaveLessonSchema = z
+  .object({
+    sectionId: z.uuid(),
+    title: z.string().trim().min(2).max(200),
+    publish: z.boolean().default(false),
+  })
+  .strict();
+export type LiveSaveLessonInput = z.infer<typeof LiveSaveLessonSchema>;
 export type LiveAdminState = z.infer<typeof LiveAdminStateSchema>;
 
 /** «لايف دلوقتي» — the banner's whole input. Only sessions THIS student may watch. */
